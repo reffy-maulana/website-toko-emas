@@ -1,0 +1,102 @@
+<?php
+
+namespace Tests\Feature\Settings;
+
+use App\Livewire\Settings\Profile;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ProfileUpdateTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_profile_page_is_displayed(): void
+    {
+        $this->actingAs($user = User::factory()->create());
+
+        $this->get('/settings/profile')->assertOk();
+    }
+
+    public function test_profile_information_can_be_updated(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        $response = Livewire::test(Profile::class)
+            ->set('name', 'Test User')
+            ->set('email', 'test@example.com')
+            ->call('updateProfileInformation');
+
+        $response->assertHasNoErrors();
+
+        $user->refresh();
+
+        $this->assertEquals('Test User', $user->name);
+        $this->assertEquals('test@example.com', $user->email);
+        $this->assertNull($user->email_verified_at);
+        $this->get(route('dashboard'))->assertOk();
+    }
+
+    public function test_previously_unverified_user_can_access_the_application(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk();
+    }
+
+    public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        Livewire::test(Profile::class)
+            ->set('name', 'Test User')
+            ->set('email', 'Test@Example.com')
+            ->call('updateProfileInformation')
+            ->assertHasNoErrors();
+
+        $this->assertEquals('test@example.com', $user->refresh()->email);
+
+        $this->post(route('logout'));
+
+        $this->post(route('login.store'), [
+            'email' => 'Test@Example.com',
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_email_must_be_unique_regardless_of_case(): void
+    {
+        User::factory()->create(['email' => 'taken@example.com']);
+
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(Profile::class)
+            ->set('name', 'Test User')
+            ->set('email', 'Taken@Example.com')
+            ->call('updateProfileInformation')
+            ->assertHasErrors(['email']);
+    }
+
+    public function test_email_verification_status_is_unchanged_when_email_address_is_unchanged(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        $response = Livewire::test(Profile::class)
+            ->set('name', 'Test User')
+            ->set('email', $user->email)
+            ->call('updateProfileInformation');
+
+        $response->assertHasNoErrors();
+
+        $this->assertNotNull($user->refresh()->email_verified_at);
+    }
+}

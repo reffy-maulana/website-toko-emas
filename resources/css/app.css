@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+@import '../../vendor/livewire/flux/dist/flux.css';
+
+@source '../views';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
+@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-zinc-50: #fafafa;
+    --color-zinc-100: #f5f5f5;
+    --color-zinc-200: #e5e5e5;
+    --color-zinc-300: #d4d4d4;
+    --color-zinc-400: #a3a3a3;
+    --color-zinc-500: #737373;
+    --color-zinc-600: #525252;
+    --color-zinc-700: #404040;
+    --color-zinc-800: #262626;
+    --color-zinc-900: #171717;
+    --color-zinc-950: #0a0a0a;
+
+    --color-accent: var(--color-neutral-800);
+    --color-accent-content: var(--color-neutral-800);
+    --color-accent-foreground: var(--color-white);
+}
+
+@layer theme {
+    :root:not(.dark) {
+        --color-white: #fffaf3;
+        --color-zinc-50: #fef3e2;
+        --color-zinc-100: #fbe8ca;
+        --color-zinc-200: #efd6b5;
+        --color-zinc-300: #d9b993;
+        --color-zinc-400: #a97f5e;
+        --color-zinc-500: #79563d;
+        --color-zinc-600: #65452f;
+        --color-zinc-700: #51331f;
+        --color-zinc-800: #3c2515;
+        --color-zinc-900: #2a1a0e;
+        --color-zinc-950: #211207;
+        --color-accent: #2a1a0e;
+        --color-accent-content: #7b3510;
+        --color-accent-foreground: #fef3e2;
+    }
+
+    .dark {
+        --color-zinc-50: #fff8ee;
+        --color-zinc-100: #fef3e2;
+        --color-zinc-200: #f3e0c8;
+        --color-zinc-300: #dfc5a8;
+        --color-zinc-400: #c4a486;
+        --color-zinc-500: #9c795d;
+        --color-zinc-600: #76533a;
+        --color-zinc-700: #5a3d29;
+        --color-zinc-800: #2a1a0e;
+        --color-zinc-900: #21160f;
+        --color-zinc-950: #160f0b;
+        --color-accent: #f4ae52;
+        --color-accent-content: #f4ae52;
+        --color-accent-foreground: #2a1a0e;
+    }
+}
+
+:root:not(.dark) [data-flux-sidebar-item][data-current] {
+    background-color: #f4ae52;
+    color: #2a1a0e;
+}
+
+:root:not(.dark) [data-flux-sidebar-item][data-current] svg {
+    color: #2a1a0e;
+}
+
+:root.dark [data-flux-sidebar-item][data-current] {
+    background-color: #59341b;
+    border-color: #d4621a;
+    color: #fef3e2;
+}
+
+:root.dark [data-flux-sidebar-item][data-current] svg {
+    color: #f4ae52;
+}
+
+:root:not(.dark) [data-flux-button]:focus-visible,
+:root:not(.dark) a:focus-visible {
+    outline-color: #d4621a;
+}
+
+.app-surface {
+    border: 1px solid var(--color-zinc-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    padding: 1rem;
+    box-shadow: 0 1px 3px rgb(42 26 14 / 0.08);
+}
+
+.dark .app-surface {
+    border-color: var(--color-zinc-700);
+    background: var(--color-zinc-900);
+}
+
+div:has(> [data-flux-table]) {
+    background: var(--color-white);
+}
+
+.dark div:has(> [data-flux-table]) {
+    background: var(--color-zinc-900);
+}
+
+[data-flux-table] > thead {
+    background: var(--color-zinc-100);
+}
+
+.dark [data-flux-table] > thead {
+    background: #49301e;
+}
+
+@layer base {
+
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentColor);
+    }
+}
+
+[data-flux-field]:not(ui-radio, ui-checkbox) {
+    @apply grid gap-2;
+}
+
+[data-flux-label] {
+    @apply  !mb-0 !leading-tight;
+}
+
+[data-flux-table] > thead > tr > th:first-child {
+    width: 1%;
+    white-space: nowrap;
+}
+
+[data-flux-table] > tbody > tr > td:first-child:not([colspan]) {
+    white-space: nowrap;
+}
+
+input:focus[data-flux-control],
+textarea:focus[data-flux-control],
+select:focus[data-flux-control] {
+    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
+}
+
+@media (min-width: 64rem) {
+    [data-flux-sidebar-collapsed-desktop] [data-flux-sidebar-brand] {
+        display: none;
+    }
+
+    [data-flux-sidebar-collapsed-desktop] [data-flux-sidebar-collapse] {
+        position: static;
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :where(body, body *, body *::before, body *::after) {
+        transition-property: background-color, border-color, color, fill, stroke, box-shadow;
+        transition-duration: 200ms;
+        transition-timing-function: ease-in-out;
+    }
+}
+
+/* \[:where(&)\]:size-4 {
+    @apply size-4;
+} */
