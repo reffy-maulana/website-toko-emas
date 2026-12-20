@@ -12,6 +12,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $address
  * @property string|null $phone
  * @property string|null $receipt_footer
+ * @property string|null $receipt_tagline
+ * @property string|null $receipt_instagram
+ * @property string|null $receipt_purchase_notes
+ * @property string|null $receipt_sale_statement
  * @property string $invoice_prefix
  * @property string $default_receipt_size
  * @property string $default_label_layout
@@ -31,6 +35,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'address',
     'phone',
     'receipt_footer',
+    'receipt_tagline',
+    'receipt_instagram',
+    'receipt_purchase_notes',
+    'receipt_sale_statement',
     'invoice_prefix',
     'default_receipt_size',
     'default_label_layout',

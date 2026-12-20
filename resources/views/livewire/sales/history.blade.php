@@ -41,7 +41,7 @@
             <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700">
                 @forelse ($sales as $sale)
                     <tr wire:key="sale-{{ $sale->id }}" class="bg-white dark:bg-zinc-800"><td class="px-4 py-3 text-left">{{ $sales->firstItem() + $loop->index }}</td>
-                        <td class="px-4 py-3 font-mono text-xs font-medium">{{ $sale->invoice_number }}</td>
+                        <td class="px-4 py-3 text-xs font-medium tabular-nums">{{ $sale->invoice_number }}</td>
                         <td class="whitespace-nowrap px-4 py-3">{{ $sale->transaction_date->format('d/m/Y H:i') }}</td>
                         <td class="px-4 py-3">{{ $sale->customer_name_snapshot ?: 'Tamu' }}</td>
                         <td class="px-4 py-3">{{ $sale->cashier->name }}</td>
@@ -54,7 +54,12 @@
                         </td>
                         <td class="whitespace-nowrap px-4 py-3 text-left">Rp{{ number_format($sale->grand_total, 0, ',', '.') }}</td>
                         <td class="px-4 py-3 text-left">
-                            <flux:button size="sm" class="min-h-11" :href="route('sales.show', $sale->id)" wire:navigate>Detail</flux:button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @can('print-receipts')
+                                    <flux:button size="sm" variant="outline" class="min-h-10" wire:click="openReceiptPreview({{ $sale->id }})">Unduh Nota</flux:button>
+                                @endcan
+                                <flux:button size="sm" class="min-h-10" :href="route('sales.show', $sale->id)" wire:navigate>Detail</flux:button>
+                            </div>
                         </td>
                     </tr>
                 @empty
@@ -72,4 +77,41 @@
     @if ($sales->hasPages())
         {{ $sales->links() }}
     @endif
+
+    @can('print-receipts')
+        <flux:modal wire:model="showReceiptModal" class="w-full max-w-[calc(100vw-2rem)] md:w-5xl">
+            <div class="space-y-4">
+                <div>
+                    <flux:heading size="lg">Preview nota penjualan</flux:heading>
+                    <flux:subheading>Invoice {{ $previewInvoiceNumber }} — cetak atau simpan sebagai PDF.</flux:subheading>
+                </div>
+
+                @if ($previewSaleId !== null)
+                    <div class="overflow-hidden rounded-lg border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
+                        <iframe
+                            id="history-receipt-preview-frame"
+                            src="{{ route('sales.receipt', $previewSaleId) }}"
+                            title="Preview Nota Penjualan {{ $previewInvoiceNumber }}"
+                            class="h-[68vh] w-full bg-white"
+                        ></iframe>
+                    </div>
+
+                    <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <flux:button type="button" variant="outline" class="min-h-11" wire:click="closeReceiptPreview">Tutup</flux:button>
+                        <div class="flex flex-wrap gap-2">
+                            <flux:button :href="route('sales.receipt', $previewSaleId)" target="_blank" rel="noopener" variant="outline" class="min-h-11">Buka tab baru</flux:button>
+                            <flux:button
+                                type="button"
+                                variant="primary"
+                                class="min-h-11"
+                                x-on:click="document.getElementById('history-receipt-preview-frame')?.contentWindow?.downloadReceiptAsPdf?.('#receipt-sheet', 'nota-pembelian-{{ $previewInvoiceNumber }}.pdf', $el)"
+                            >
+                                Unduh Nota
+                            </flux:button>
+                        </div>
+                    </div>
+                @endif
+            </div>
+        </flux:modal>
+    @endcan
 </div>

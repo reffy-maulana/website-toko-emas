@@ -13,6 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerService
 {
+    public function __construct(
+        private readonly AuditLogService $auditLogService,
+    ) {}
+
     /** @param array{name: string, phone?: string|null, address?: string|null, notes?: string|null} $attributes */
     public function create(array $attributes, User $actor): Customer
     {
@@ -47,6 +51,28 @@ class CustomerService
         $customer->fill($attributes)->save();
 
         return $customer;
+    }
+
+    public function delete(Customer $customer, User $actor): void
+    {
+        Gate::forUser($actor)->authorize(Ability::ManageCustomers->value);
+
+        if ($customer->sales()->exists() || $customer->buybacks()->exists()) {
+            throw ValidationException::withMessages([
+                'delete' => 'Pelanggan tidak dapat dihapus karena sudah memiliki riwayat transaksi atau buyback.',
+            ]);
+        }
+
+        DB::transaction(function () use ($customer, $actor): void {
+            $snapshot = [
+                'customer_code' => $customer->customer_code,
+                'name' => $customer->name,
+                'phone' => $customer->phone,
+            ];
+
+            $this->auditLogService->record($actor, 'customer.deleted', $customer, $snapshot, null);
+            $customer->delete();
+        });
     }
 
     private function authorizeQuickCreate(User $actor): void

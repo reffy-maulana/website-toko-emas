@@ -3,8 +3,8 @@
     <head>
         @include('partials.head')
     </head>
-    <body class="min-h-screen bg-zinc-50 dark:bg-zinc-800">
-        <flux:sidebar sticky :collapsible="true" class="border-e border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 lg:sticky lg:top-0 lg:h-dvh lg:self-start">
+    <body class="min-h-screen bg-white text-zinc-900 antialiased dark:bg-zinc-800 dark:text-zinc-50">
+        <flux:sidebar sticky :collapsible="true" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 lg:sticky lg:top-0 lg:h-dvh lg:self-start">
             <flux:sidebar.header>
                 <x-app-logo :sidebar="true" href="{{ route('dashboard') }}" wire:navigate />
                 <flux:sidebar.collapse tooltip="Buka atau tutup sidebar" />
@@ -15,25 +15,29 @@
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
-                </flux:sidebar.group>
-
-                @can('view-operational-reports')
-                    <flux:sidebar.group heading="Analisis" class="grid">
+                    @can('view-operational-reports')
                         <flux:sidebar.item icon="chart-bar" :href="route('reports.index')" :current="request()->routeIs('reports.*')" wire:navigate>
                             Laporan
                         </flux:sidebar.item>
-                    </flux:sidebar.group>
-                @endcan
+                    @endcan
+                </flux:sidebar.group>
 
-                @can('manage-inventory')
-                    <flux:sidebar.group heading="Inventaris" class="grid">
-                        <flux:sidebar.item icon="archive-box" :href="route('inventory.index')" :current="request()->routeIs('inventory.*')" wire:navigate>
-                            Daftar barang
-                        </flux:sidebar.item>
+                @if (auth()->user()->can('manage-inventory') || auth()->user()->can('manage-master-data') || auth()->user()->can('manage-gold-prices'))
+                    <flux:sidebar.group heading="Inventaris & Master Data" class="grid">
+                        @can('manage-inventory')
+                            <flux:sidebar.item icon="archive-box" :href="route('inventory.index')" :current="request()->routeIs('inventory.*')" wire:navigate>
+                                Daftar barang
+                            </flux:sidebar.item>
+                        @endcan
+                        @if (auth()->user()->can('manage-master-data') || auth()->user()->can('manage-gold-prices'))
+                            <flux:sidebar.item icon="squares-2x2" :href="route('master-data.index')" :current="request()->routeIs('master-data.index', 'master-data.categories', 'master-data.purities', 'gold-prices.*')" wire:navigate>
+                                Master Data
+                            </flux:sidebar.item>
+                        @endif
                     </flux:sidebar.group>
-                @endcan
+                @endif
 
-                @if (auth()->user()->can('create-sales') || auth()->user()->can('view-sales-history'))
+                @if (auth()->user()->can('create-sales') || auth()->user()->can('view-sales-history') || auth()->user()->can('manage-buybacks'))
                     <flux:sidebar.group heading="Penjualan" class="grid">
                         @can('create-sales')
                             <flux:sidebar.item icon="shopping-cart" :href="route('sales.pos')" :current="request()->routeIs('sales.pos')" wire:navigate>
@@ -45,47 +49,38 @@
                                 Riwayat transaksi
                             </flux:sidebar.item>
                         @endcan
+                        @can('manage-buybacks')
+                            <flux:sidebar.item icon="arrow-uturn-left" :href="route('buybacks.index')" :current="request()->routeIs('buybacks.*')" wire:navigate>
+                                Jual emas (Buyback)
+                            </flux:sidebar.item>
+                        @endcan
                     </flux:sidebar.group>
                 @endif
 
-                @can('manage-customers')
-                    <flux:sidebar.group heading="Pelanggan" class="grid">
-                        <flux:sidebar.item icon="users" :href="route('customers.index')" :current="request()->routeIs('customers.*')" wire:navigate>
-                            Daftar pelanggan
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
-                @endcan
-
-                @if (auth()->user()->can('manage-master-data') || auth()->user()->can('manage-gold-prices'))
-                    <flux:sidebar.group heading="Data master" class="grid">
-                        @can('manage-master-data')
-                            <flux:sidebar.item icon="tag" :href="route('master-data.categories')" :current="request()->routeIs('master-data.categories')" wire:navigate>
-                                Kategori
-                            </flux:sidebar.item>
-                            <flux:sidebar.item icon="scale" :href="route('master-data.purities')" :current="request()->routeIs('master-data.purities')" wire:navigate>
-                                Kadar emas
-                            </flux:sidebar.item>
-                            <flux:sidebar.item icon="truck" :href="route('master-data.suppliers')" :current="request()->routeIs('master-data.suppliers')" wire:navigate>
-                                Pemasok
+                @if (auth()->user()->can('manage-customers') || auth()->user()->can('manage-master-data'))
+                    <flux:sidebar.group heading="Customer & Supplier" class="grid">
+                        @can('manage-customers')
+                            <flux:sidebar.item icon="users" :href="route('customers.index')" :current="request()->routeIs('customers.*')" wire:navigate>
+                                Daftar Customer
                             </flux:sidebar.item>
                         @endcan
-                        @can('manage-gold-prices')
-                            <flux:sidebar.item icon="banknotes" :href="route('gold-prices.index')" :current="request()->routeIs('gold-prices.*')" wire:navigate>
-                                Harga emas
+                        @can('manage-master-data')
+                            <flux:sidebar.item icon="truck" :href="route('master-data.suppliers')" :current="request()->routeIs('master-data.suppliers')" wire:navigate>
+                                Daftar Supplier
                             </flux:sidebar.item>
                         @endcan
                     </flux:sidebar.group>
                 @endif
 
                 @can('manage-store-settings')
-                    <flux:sidebar.group heading="Pengaturan toko" class="grid">
-                        <flux:sidebar.item icon="adjustments-horizontal" :href="route('store-settings.edit')" :current="request()->routeIs('store-settings.*')" wire:navigate>
-                            Toko dan cetak
+                    <flux:sidebar.group heading="Cetak" class="grid">
+                        <flux:sidebar.item icon="printer" :href="route('store-settings.edit')" :current="request()->routeIs('store-settings.*')" wire:navigate>
+                            Nota & Label
                         </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endcan
 
-                @if (auth()->user()->can('manage-users') || auth()->user()->can('view-audit-logs'))
+                @if (auth()->user()->can('manage-users') || auth()->user()->can('view-audit-logs') || auth()->user()->can('manage-database-backups'))
                     <flux:sidebar.group heading="Administrasi" class="grid">
                         @can('manage-users')
                             <flux:sidebar.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.*')" wire:navigate>
@@ -95,6 +90,11 @@
                         @can('view-audit-logs')
                             <flux:sidebar.item icon="clipboard-document-list" :href="route('audit-logs.index')" :current="request()->routeIs('audit-logs.*')" wire:navigate>
                                 Riwayat audit
+                            </flux:sidebar.item>
+                        @endcan
+                        @can('manage-database-backups')
+                            <flux:sidebar.item icon="circle-stack" :href="route('backups.index')" :current="request()->routeIs('backups.*')" wire:navigate>
+                                Backup database
                             </flux:sidebar.item>
                         @endcan
                     </flux:sidebar.group>
@@ -165,7 +165,7 @@
         {{ $slot }}
 
         @persist('toast')
-            <flux:toast.group>
+            <flux:toast.group position="top end">
                 <flux:toast />
             </flux:toast.group>
         @endpersist

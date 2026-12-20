@@ -89,7 +89,7 @@
                             @endforeach
                         </tbody>
                         @if ($report->totals !== [])
-                            <tfoot class="border-t border-zinc-200 bg-amber-50 font-semibold text-zinc-950 dark:border-zinc-700 dark:bg-amber-950/30 dark:text-white">
+                            <tfoot class="border-t border-zinc-200 bg-orange-50/70 font-semibold text-zinc-950 dark:border-zinc-700 dark:bg-orange-500/10 dark:text-white">
                                 <tr><td class="px-4 py-3 text-left"></td>
                                     @foreach ($report->columns as $column)
                                         <td class="whitespace-nowrap px-4 py-3 sm:px-5">
@@ -120,7 +120,7 @@
             @endif
         </section>
     @else
-        <div class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">
+        <div class="rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-950 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-100" role="status">
             Periksa jenis laporan dan rentang tanggal. Maksimum rentang yang bisa diproses adalah 366 hari.
         </div>
     @endif

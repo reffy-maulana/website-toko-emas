@@ -63,6 +63,7 @@ class StoreSettingsService
                 $settings = StoreSetting::query()->whereKey(1)->lockForUpdate()->firstOrFail();
                 $oldValues = $settings->only([
                     'store_name', 'logo_path', 'address', 'phone', 'receipt_footer',
+                    'receipt_tagline', 'receipt_instagram', 'receipt_purchase_notes', 'receipt_sale_statement',
                     'default_receipt_size', 'default_label_layout', 'label_width_mm', 'label_height_mm',
                     'label_margin_top_mm', 'label_margin_right_mm', 'label_margin_bottom_mm',
                     'label_margin_left_mm', 'label_font_size_pt',

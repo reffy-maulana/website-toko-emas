@@ -12,6 +12,7 @@ enum ReportType: string
     case StockMovements = 'stock-movements';
     case BestSellingCategories = 'best-selling-categories';
     case CustomerPurchases = 'customer-purchases';
+    case Buybacks = 'buybacks';
     case GrossProfit = 'gross-profit';
 
     public function label(): string
@@ -25,6 +26,7 @@ enum ReportType: string
             self::StockMovements => 'Mutasi stok',
             self::BestSellingCategories => 'Kategori terlaris',
             self::CustomerPurchases => 'Riwayat belanja pelanggan',
+            self::Buybacks => 'Pembelian emas (Buyback)',
             self::GrossProfit => 'Laba kotor',
         };
     }

@@ -16,17 +16,24 @@
         <div class="space-y-6 rounded-xl border border-zinc-200 bg-white shadow-sm p-5 dark:border-zinc-700 dark:bg-zinc-900">
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                    <p class="font-mono text-sm font-semibold">{{ $item->sku }}</p>
+                    <p class="text-sm font-semibold tabular-nums">{{ $item->sku }}</p>
                     <h2 class="mt-1 text-xl font-semibold text-zinc-950 dark:text-zinc-50">{{ $item->name }}</h2>
                 </div>
-                <span class="rounded-full bg-zinc-100 px-3 py-1 text-sm font-medium dark:bg-zinc-800">{{ $item->status->label() }}</span>
+                @if (! $item->is_active)
+                    <span class="rounded-full bg-zinc-200 px-3 py-1 text-sm font-medium text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100">Nonaktif · {{ $item->quantity }} {{ $item->unit->label() }}</span>
+                @elseif ($item->quantity === 0)
+                    <span class="rounded-full bg-rose-100 px-3 py-1 text-sm font-medium text-rose-900 dark:bg-rose-900 dark:text-rose-100">Stok habis (0 {{ $item->unit->label() }})</span>
+                @else
+                    <span class="rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100">Stok {{ $item->quantity }} {{ $item->unit->label() }}</span>
+                @endif
             </div>
 
             <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                 <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Kategori</dt><dd class="mt-1 font-medium">{{ $item->category->name }}</dd></div>
                 <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Kadar emas</dt><dd class="mt-1 font-medium">{{ $item->goldPurity->name }}</dd></div>
                 <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Pemasok</dt><dd class="mt-1 font-medium">{{ $item->supplier?->name ?? '—' }}</dd></div>
-                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Berat</dt><dd class="mt-1 font-medium">{{ number_format((float) $item->weight_grams, 3, ',', '.') }} gram</dd></div>
+                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Stok tersedia</dt><dd class="mt-1 font-medium tabular-nums">{{ $item->quantity }} {{ $item->unit->label() }} · {{ $item->is_active ? 'Aktif dijual' : 'Nonaktif' }}</dd></div>
+                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Berat per {{ $item->unit->label() }}</dt><dd class="mt-1 font-medium tabular-nums">{{ number_format((float) $item->weight_grams, 3, ',', '.') }} gram</dd></div>
                 <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Metode harga</dt><dd class="mt-1 font-medium">{{ $item->pricing_type->label() }}</dd></div>
                 <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Harga jual saat ini</dt><dd class="mt-1 font-medium">{{ $currentSellingPrice === null ? 'Belum tersedia' : 'Rp'.number_format($currentSellingPrice, 0, ',', '.') }}</dd></div>
                 @if ($item->pricing_type === \App\Enums\InventoryPricingType::Fixed)
@@ -38,8 +45,7 @@
                 @if ($isOwner)
                     <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Biaya perolehan</dt><dd class="mt-1 font-medium">{{ $item->purchase_cost === null ? 'Belum diisi' : 'Rp'.number_format($item->purchase_cost, 0, ',', '.') }}</dd></div>
                 @endif
-                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Waktu diterima</dt><dd class="mt-1 font-medium">{{ $item->received_at->format('d/m/Y H:i') }}</dd></div>
-                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Token QR</dt><dd class="mt-1 break-all font-mono text-xs">{{ $item->qr_token }}</dd></div>
+                <div><dt class="text-sm text-zinc-600 dark:text-zinc-300">Tanggal beli / diterima</dt><dd class="mt-1 font-medium tabular-nums">{{ $item->received_at->format('d/m/Y H:i') }}</dd></div>
                 <div class="sm:col-span-2"><dt class="text-sm text-zinc-600 dark:text-zinc-300">Catatan</dt><dd class="mt-1 whitespace-pre-line font-medium">{{ $item->notes ?: '—' }}</dd></div>
             </dl>
 
@@ -54,9 +60,17 @@
         </div>
 
         <aside class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-            <h2 class="font-semibold">Identitas barang</h2>
-            <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-300">Token QR hanya berisi identitas acak barang. Pencetakan label tersedia pada modul QR dan cetak.</p>
-            <p class="mt-4 break-all rounded-lg bg-zinc-50 p-3 font-mono text-xs dark:bg-zinc-800">{{ $item->qr_token }}</p>
+            <h2 class="font-semibold">Kode QR barang</h2>
+            <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-300">Pindai kode QR ini di halaman Point of Sale. Kode hanya memuat identitas acak barang.</p>
+            @if ($qrSvg)
+                <div class="mt-4 flex justify-center rounded-lg border border-zinc-200 bg-white p-4">
+                    <div class="w-48 max-w-full [&>svg]:h-auto [&>svg]:w-full" role="img" aria-label="Kode QR untuk {{ $item->sku }}">
+                        {!! $qrSvg !!}
+                    </div>
+                </div>
+            @else
+                <p class="mt-4 rounded-lg bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Kode QR belum tersedia untuk barang ini.</p>
+            @endif
         </aside>
     </section>
 
@@ -73,7 +87,7 @@
                     <tr><th scope="col" class="text-left px-4 py-3 text-left font-medium">No.</th>
                         <th scope="col" class="text-left px-4 py-3 font-medium">Waktu</th>
                         <th scope="col" class="text-left px-4 py-3 font-medium">Pergerakan</th>
-                        <th scope="col" class="text-left px-4 py-3 font-medium">Perubahan status</th>
+                        <th scope="col" class="text-left px-4 py-3 font-medium">Perubahan stok</th>
                         <th scope="col" class="text-left px-4 py-3 font-medium">Alasan</th>
                         <th scope="col" class="text-left px-4 py-3 font-medium">Dicatat oleh</th>
                     </tr>
@@ -83,7 +97,18 @@
                         <tr wire:key="movement-{{ $movement->id }}" class="bg-white dark:bg-zinc-800"><td class="px-4 py-3 text-left">{{ 1 + $loop->index }}</td>
                             <td class="whitespace-nowrap px-4 py-3">{{ $movement->created_at->format('d/m/Y H:i') }}</td>
                             <td class="px-4 py-3">{{ $movement->movement_type->label() }}</td>
-                            <td class="px-4 py-3">{{ $movement->previous_status?->label() ?? '—' }} → {{ $movement->new_status->label() }}</td>
+                            <td class="px-4 py-3 tabular-nums">
+                                @if ($movement->previous_quantity !== null && $movement->new_quantity !== null)
+                                    {{ $movement->previous_quantity }} → {{ $movement->new_quantity }} {{ $item->unit->label() }}
+                                    @if ($movement->quantity_delta !== 0)
+                                        <span class="ml-1 text-xs font-medium {{ $movement->quantity_delta > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300' }}">
+                                            ({{ $movement->quantity_delta > 0 ? '+'.$movement->quantity_delta : $movement->quantity_delta }})
+                                        </span>
+                                    @endif
+                                @else
+                                    {{ $movement->previous_status?->label() ?? '—' }} → {{ $movement->new_status->label() }}
+                                @endif
+                            </td>
                             <td class="max-w-md whitespace-pre-line px-4 py-3">{{ $movement->notes ?: '—' }}</td>
                             <td class="px-4 py-3">{{ $movement->creator->name }}</td>
                         </tr>

@@ -146,8 +146,8 @@ class SalesService
             foreach ($saleItems as $saleItem) {
                 $item = $inventoryItems->get($saleItem->inventory_item_id);
 
-                if (! $item instanceof InventoryItem || $item->status !== InventoryStatus::Sold) {
-                    throw ValidationException::withMessages(['sale' => 'Status barang sudah berubah. Pembatalan tidak dapat dilanjutkan.']);
+                if (! $item instanceof InventoryItem) {
+                    throw ValidationException::withMessages(['sale' => 'Salah satu barang tidak ditemukan. Pembatalan tidak dapat dilanjutkan.']);
                 }
             }
 
@@ -167,19 +167,27 @@ class SalesService
                     continue;
                 }
 
+                $previousStatus = $item->status;
+                $previousQuantity = (int) $item->quantity;
+                $newQuantity = $previousQuantity + max(1, (int) $saleItem->quantity);
+                $newStatus = $item->is_active ? InventoryStatus::Available : InventoryStatus::Inactive;
+
                 $item->forceFill([
-                    'status' => InventoryStatus::Available,
+                    'quantity' => $newQuantity,
+                    'status' => $newStatus,
                     'updated_by' => $actor->getKey(),
                 ])->save();
 
                 $this->stockMovementService->record(
                     $item,
                     StockMovementType::SaleCancelled,
-                    InventoryStatus::Sold,
-                    InventoryStatus::Available,
+                    $previousStatus,
+                    $newStatus,
                     $actor,
                     "Pembatalan invoice {$invoiceNumber}: {$reason}",
                     $lockedSale,
+                    $previousQuantity,
+                    $newQuantity,
                 );
             }
 
@@ -290,8 +298,9 @@ class SalesService
             foreach ($saleItems as $saleItem) {
                 $item = $inventoryItems->get($saleItem->inventory_item_id);
 
-                if (! $item instanceof InventoryItem || $item->status !== InventoryStatus::Available) {
-                    throw ValidationException::withMessages(['cart' => 'Salah satu barang tidak lagi tersedia. Muat ulang keranjang.']);
+                $soldQty = max(1, (int) $saleItem->quantity);
+                if (! $item instanceof InventoryItem || ! $item->is_active || $item->quantity < $soldQty) {
+                    throw ValidationException::withMessages(['cart' => 'Stok salah satu barang tidak mencukupi atau sedang dinonaktifkan. Muat ulang keranjang.']);
                 }
 
                 if ($item->purchase_cost === null) {
@@ -300,17 +309,18 @@ class SalesService
 
                 $price = $this->priceFor($item, $transactionDate);
                 $discount = $saleItem->discount_amount;
+                $grossLine = $price['unit_price'] * $soldQty;
 
                 if ($discount > 0 && ! $actor->can(Ability::ManageInventory->value)) {
                     throw ValidationException::withMessages(['discount' => 'Diskon hanya dapat diberikan pemilik atau admin.']);
                 }
 
-                if ($discount > $price['unit_price']) {
+                if ($discount > $grossLine) {
                     throw ValidationException::withMessages(['discount' => "Diskon untuk {$item->sku} melebihi harga barang saat checkout."]);
                 }
 
-                $lineSubtotal = $price['unit_price'] - $discount;
-                $subtotal = $this->addMoney($subtotal, $price['unit_price'], 'subtotal');
+                $lineSubtotal = $grossLine - $discount;
+                $subtotal = $this->addMoney($subtotal, $grossLine, 'subtotal');
                 $itemDiscountTotal = $this->addMoney($itemDiscountTotal, $discount, 'discount');
 
                 $saleItem->fill([
@@ -319,6 +329,8 @@ class SalesService
                     'category_snapshot' => $item->category->name,
                     'gold_purity_snapshot' => $item->goldPurity->name,
                     'weight_grams_snapshot' => (string) $item->weight_grams,
+                    'quantity' => $soldQty,
+                    'unit_snapshot' => $item->unit->value,
                     'purchase_cost_snapshot' => $item->purchase_cost,
                     'pricing_type_snapshot' => $item->pricing_type->value,
                     'gold_price_per_gram_snapshot' => $price['gold_price_per_gram'],
@@ -343,9 +355,15 @@ class SalesService
             $discountTotal = $this->addMoney($itemDiscountTotal, $orderDiscount, 'discount');
             $grandTotal = $subtotal - $discountTotal;
 
-            if ($paymentAmount !== $grandTotal) {
-                throw ValidationException::withMessages(['paymentAmount' => 'Jumlah pembayaran harus sama persis dengan total transaksi.']);
+            if ($paymentAmount < $grandTotal) {
+                throw ValidationException::withMessages(['paymentAmount' => 'Uang masuk kurang dari total tagihan.']);
             }
+
+            if ($paymentMethod !== PaymentMethod::Cash && $paymentAmount !== $grandTotal) {
+                throw ValidationException::withMessages(['paymentAmount' => 'Untuk pembayaran non-tunai, nominal harus sama persis dengan total tagihan.']);
+            }
+
+            $changeAmount = $paymentMethod === PaymentMethod::Cash ? $paymentAmount - $grandTotal : 0;
 
             $invoiceNumber = $this->invoiceNumberService->next($transactionDate);
             $sale->forceFill([
@@ -356,7 +374,7 @@ class SalesService
                 'order_discount_amount' => $orderDiscount,
                 'grand_total' => $grandTotal,
                 'paid_amount' => $paymentAmount,
-                'change_amount' => 0,
+                'change_amount' => $changeAmount,
                 'status' => SaleStatus::Completed,
                 'completed_at' => $transactionDate,
             ])->save();
@@ -378,19 +396,28 @@ class SalesService
                     continue;
                 }
 
+                $previousStatus = $item->status;
+                $previousQuantity = (int) $item->quantity;
+                $soldQty = max(1, (int) $saleItem->quantity);
+                $newQuantity = max(0, $previousQuantity - $soldQty);
+                $newStatus = $newQuantity === 0 ? InventoryStatus::Sold : InventoryStatus::Available;
+
                 $item->forceFill([
-                    'status' => InventoryStatus::Sold,
+                    'quantity' => $newQuantity,
+                    'status' => $newStatus,
                     'updated_by' => $actor->getKey(),
                 ])->save();
 
                 $this->stockMovementService->record(
                     $item,
                     StockMovementType::Sold,
-                    InventoryStatus::Available,
-                    InventoryStatus::Sold,
+                    $previousStatus,
+                    $newStatus,
                     $actor,
-                    "Penjualan invoice {$invoiceNumber}.",
+                    "Penjualan invoice {$invoiceNumber} ({$soldQty} {$item->unit->label()}).",
                     $sale,
+                    $previousQuantity,
+                    $newQuantity,
                 );
             }
 
@@ -469,6 +496,7 @@ class SalesService
             }
 
             $inventoryId = $this->positiveInteger($row['inventory_item_id'] ?? null, 'cart');
+            $quantity = $this->positiveInteger($row['quantity'] ?? 1, 'cart');
             $discount = $this->nonNegativeInteger($row['discount_amount'] ?? 0, 'discount');
 
             if (isset($seenIds[$inventoryId])) {
@@ -480,8 +508,9 @@ class SalesService
                 ->with(['category', 'goldPurity'])
                 ->find($inventoryId);
 
-            if ($item === null || $item->status !== InventoryStatus::Available) {
-                throw ValidationException::withMessages(['cart' => 'Barang tidak ditemukan atau tidak tersedia.']);
+            if ($item === null || ! $item->is_active || $item->quantity < $quantity) {
+                $availableText = $item !== null ? " (stok tersedia: {$item->quantity} {$item->unit->label()})" : '';
+                throw ValidationException::withMessages(['cart' => "Barang tidak ditemukan, nonaktif, atau stok tidak mencukupi{$availableText}."]);
             }
 
             if ($discount > 0 && ! $canDiscount) {
@@ -489,14 +518,15 @@ class SalesService
             }
 
             $price = $this->priceFor($item, $asOf);
+            $grossLine = $price['unit_price'] * $quantity;
 
-            if ($discount > $price['unit_price']) {
+            if ($discount > $grossLine) {
                 throw ValidationException::withMessages(['discount' => "Diskon untuk {$item->sku} melebihi harga barang."]);
             }
 
-            $subtotal = $this->addMoney($subtotal, $price['unit_price'], 'subtotal');
+            $subtotal = $this->addMoney($subtotal, $grossLine, 'subtotal');
             $itemDiscountTotal = $this->addMoney($itemDiscountTotal, $discount, 'discount');
-            $preparedItems[] = [$item, $price, $discount];
+            $preparedItems[] = [$item, $price, $quantity, $discount];
         }
 
         $orderDiscount = $this->nonNegativeInteger($payload['order_discount_amount'] ?? 0, 'orderDiscount');
@@ -540,7 +570,7 @@ class SalesService
 
         $sale->items()->delete();
 
-        foreach ($preparedItems as [$item, $price, $discount]) {
+        foreach ($preparedItems as [$item, $price, $quantity, $discount]) {
             $sale->items()->create([
                 'inventory_item_id' => $item->getKey(),
                 'sku_snapshot' => $item->sku,
@@ -548,13 +578,15 @@ class SalesService
                 'category_snapshot' => $item->category->name,
                 'gold_purity_snapshot' => $item->goldPurity->name,
                 'weight_grams_snapshot' => (string) $item->weight_grams,
+                'quantity' => $quantity,
+                'unit_snapshot' => $item->unit->value,
                 'purchase_cost_snapshot' => $item->purchase_cost,
                 'pricing_type_snapshot' => $item->pricing_type->value,
                 'gold_price_per_gram_snapshot' => $price['gold_price_per_gram'],
                 'making_fee_snapshot' => $item->making_fee,
                 'unit_price' => $price['unit_price'],
                 'discount_amount' => $discount,
-                'subtotal' => $price['unit_price'] - $discount,
+                'subtotal' => ($price['unit_price'] * $quantity) - $discount,
             ]);
         }
     }

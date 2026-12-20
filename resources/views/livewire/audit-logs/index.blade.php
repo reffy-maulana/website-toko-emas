@@ -42,7 +42,7 @@
                                     <span class="text-zinc-500 dark:text-zinc-400">Tidak ada rincian perubahan.</span>
                                 @else
                                     <details>
-                                        <summary class="cursor-pointer rounded-sm text-amber-800 underline decoration-amber-700 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 dark:text-amber-300 dark:decoration-amber-300 dark:focus-visible:outline-amber-300">Lihat perubahan</summary>
+                                        <summary class="cursor-pointer rounded-sm text-orange-700 underline decoration-orange-600 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700 dark:text-orange-400 dark:decoration-orange-400 dark:focus-visible:outline-orange-400">Lihat perubahan</summary>
                                         <dl class="mt-3 space-y-3">
                                             @foreach ($entry['changes'] as $change)
                                                 <div wire:key="audit-{{ $entry['id'] }}-{{ $loop->index }}" class="space-y-1">

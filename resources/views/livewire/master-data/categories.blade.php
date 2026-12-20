@@ -30,7 +30,7 @@
                 @forelse ($categories as $category)
                     <tr wire:key="category-{{ $category->id }}" class="bg-white dark:bg-zinc-800"><td class="px-4 py-3 text-left">{{ $categories->firstItem() + $loop->index }}</td>
                         <td class="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">{{ $category->name }}</td>
-                        <td class="px-4 py-3 font-mono text-xs">{{ $category->code }}</td>
+                        <td class="px-4 py-3 text-xs">{{ $category->code }}</td>
                         <td class="max-w-sm truncate px-4 py-3 text-zinc-700 dark:text-zinc-300">{{ $category->description ?: '—' }}</td>
                         <td class="px-4 py-3">{{ $category->is_active ? 'Aktif' : 'Nonaktif' }}</td>
                         <td class="px-4 py-3">
@@ -69,12 +69,12 @@
             </div>
 
             <form wire:submit="save" class="space-y-4">
-                <flux:input wire:model="name" label="Nama kategori" required maxlength="120" />
+                <flux:input wire:model="name" label="Nama kategori" placeholder="Mis. Cincin, Kalung, Gelang" required maxlength="120" />
                 <div>
-                    <flux:input wire:model="code" label="Kode" required maxlength="50" />
+                    <flux:input wire:model="code" label="Kode" placeholder="Mis. cincin" required maxlength="50" />
                     <flux:text class="mt-1 text-sm">Kode akan disimpan dengan huruf kecil dan tanda hubung.</flux:text>
                 </div>
-                <flux:textarea wire:model="description" label="Deskripsi" rows="3" />
+                <flux:textarea wire:model="description" label="Deskripsi" placeholder="Keterangan singkat kategori (opsional)" rows="3" />
                 <flux:checkbox wire:model="isActive" label="Kategori aktif" />
 
                 <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">

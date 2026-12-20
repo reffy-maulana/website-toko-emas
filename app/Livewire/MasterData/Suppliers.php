@@ -10,7 +10,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-#[Title('Pemasok')]
+#[Title('Daftar Supplier')]
 class Suppliers extends Component
 {
     use WithPagination;
@@ -92,7 +92,7 @@ class Suppliers extends Component
 
         $this->showModal = false;
         $this->resetForm();
-        Flux::toast(variant: 'success', text: 'Pemasok berhasil disimpan.');
+        Flux::toast(variant: 'success', text: 'Supplier berhasil disimpan.');
     }
 
     public function toggleStatus(int $id): void
@@ -103,7 +103,7 @@ class Suppliers extends Component
         $supplier->is_active = ! $supplier->is_active;
         $supplier->save();
 
-        Flux::toast(variant: 'success', text: $supplier->is_active ? 'Pemasok diaktifkan.' : 'Pemasok dinonaktifkan.');
+        Flux::toast(variant: 'success', text: $supplier->is_active ? 'Supplier diaktifkan.' : 'Supplier dinonaktifkan.');
     }
 
     public function closeForm(): void

@@ -24,6 +24,12 @@ class History extends Component
 
     public string $dateTo = '';
 
+    public bool $showReceiptModal = false;
+
+    public ?int $previewSaleId = null;
+
+    public string $previewInvoiceNumber = '';
+
     public function mount(): void
     {
         $this->authorize('view-sales-history');
@@ -54,6 +60,28 @@ class History extends Component
         $this->authorize('view-sales-history');
         $this->reset('search', 'statusFilter', 'dateFrom', 'dateTo');
         $this->resetPage();
+    }
+
+    public function openReceiptPreview(int $saleId): void
+    {
+        $this->authorize('view-sales-history');
+        $this->authorize('print-receipts');
+
+        $sale = Sale::query()
+            ->whereIn('status', [SaleStatus::Completed->value, SaleStatus::Cancelled->value])
+            ->findOrFail($saleId);
+
+        $this->previewSaleId = $sale->id;
+        $this->previewInvoiceNumber = (string) $sale->invoice_number;
+        $this->showReceiptModal = true;
+    }
+
+    public function closeReceiptPreview(): void
+    {
+        $this->authorize('view-sales-history');
+        $this->showReceiptModal = false;
+        $this->previewSaleId = null;
+        $this->previewInvoiceNumber = '';
     }
 
     public function render(): View

@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\Controllers\BuybackProofController;
 use App\Http\Controllers\DatabaseBackupController;
+use App\Http\Controllers\Printing\BuybackReceiptPrintController;
 use App\Http\Controllers\Printing\InventoryLabelPrintController;
 use App\Http\Controllers\Printing\PrintCalibrationController;
 use App\Http\Controllers\Printing\ReceiptPrintController;
 use App\Http\Controllers\Reports\ReportOutputController;
 use App\Livewire\AuditLogs\Index as AuditLogIndex;
+use App\Livewire\Buybacks\Index as BuybackIndex;
 use App\Livewire\Customers\Index as CustomerIndex;
 use App\Livewire\Customers\Show as CustomerShow;
 use App\Livewire\Dashboard\Index as DashboardIndex;
@@ -13,12 +16,14 @@ use App\Livewire\Inventory\Index as InventoryIndex;
 use App\Livewire\Inventory\Show as InventoryShow;
 use App\Livewire\MasterData\Categories;
 use App\Livewire\MasterData\GoldPrices;
+use App\Livewire\MasterData\Index as MasterDataIndex;
 use App\Livewire\MasterData\Purities;
 use App\Livewire\MasterData\Suppliers;
 use App\Livewire\Reports\Index as ReportsIndex;
 use App\Livewire\Sales\History as SalesHistory;
 use App\Livewire\Sales\PointOfSale;
 use App\Livewire\Sales\Show as SalesShow;
+use App\Livewire\Settings\DatabaseBackup;
 use App\Livewire\Settings\StoreSettings;
 use App\Livewire\Users\Index as UsersIndex;
 use Illuminate\Support\Facades\Route;
@@ -82,10 +87,36 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:print-receipts')
         ->name('sales.receipt');
 
+    Route::get('sales/{sale}/proof', [ReceiptPrintController::class, 'proof'])
+        ->whereNumber('sale')
+        ->name('sales.proof');
+
+    Route::post('sales/{sale}/proof', [ReceiptPrintController::class, 'uploadProof'])
+        ->whereNumber('sale')
+        ->middleware('can:print-receipts')
+        ->name('sales.proof.store');
+
     Route::livewire('sales/{sale}', SalesShow::class)
         ->whereNumber('sale')
         ->middleware('can:view-sales-history')
         ->name('sales.show');
+
+    Route::livewire('buybacks', BuybackIndex::class)
+        ->middleware('can:manage-buybacks')
+        ->name('buybacks.index');
+
+    Route::get('buybacks/{buyback}/proof', BuybackProofController::class)
+        ->whereNumber('buyback')
+        ->middleware('can:manage-buybacks')
+        ->name('buybacks.proof');
+
+    Route::get('buybacks/{buyback}/receipt', [BuybackReceiptPrintController::class, 'show'])
+        ->whereNumber('buyback')
+        ->middleware('can:manage-buybacks')
+        ->name('buybacks.receipt');
+
+    Route::livewire('master-data', MasterDataIndex::class)
+        ->name('master-data.index');
 
     Route::middleware('can:manage-master-data')->prefix('master-data')->name('master-data.')->group(function (): void {
         Route::livewire('categories', Categories::class)->name('categories');
@@ -101,9 +132,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:manage-store-settings')
         ->name('store-settings.edit');
 
-    Route::post('settings/store/backup', DatabaseBackupController::class)
-        ->middleware('can:manage-store-settings')
-        ->name('store-settings.backup');
+    Route::livewire('backups', DatabaseBackup::class)
+        ->middleware('can:manage-database-backups')
+        ->name('backups.index');
+
+    Route::post('backups/download', DatabaseBackupController::class)
+        ->middleware('can:manage-database-backups')
+        ->name('backups.download');
 
     Route::livewire('users', UsersIndex::class)
         ->middleware('can:manage-users')

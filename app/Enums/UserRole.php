@@ -27,6 +27,7 @@ enum UserRole: string
                 Ability::PrintReceipts,
                 Ability::PrintQrLabels,
                 Ability::ViewSalesHistory,
+                Ability::ManageBuybacks,
                 Ability::ViewOperationalReports,
             ],
             self::Cashier => [
@@ -37,6 +38,7 @@ enum UserRole: string
                 Ability::RecordPayments,
                 Ability::PrintReceipts,
                 Ability::ViewSalesHistory,
+                Ability::ManageBuybacks,
             ],
         };
     }

@@ -21,6 +21,8 @@ enum Ability: string
     case ViewPurchaseCosts = 'view-purchase-costs';
     case ViewGrossProfit = 'view-gross-profit';
     case CancelSales = 'cancel-sales';
+    case ManageBuybacks = 'manage-buybacks';
     case ManageStoreSettings = 'manage-store-settings';
+    case ManageDatabaseBackups = 'manage-database-backups';
     case ViewAuditLogs = 'view-audit-logs';
 }

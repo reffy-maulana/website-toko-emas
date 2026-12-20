@@ -183,6 +183,39 @@ class ReportsTest extends TestCase
         ]);
     }
 
+    public function test_multi_quantity_sales_are_accurately_reflected_in_profit_category_and_inventory_reports(): void
+    {
+        $owner = $this->userWithRole(UserRole::Owner);
+        $item = $this->createItem($owner, null, null, null, 'MQ', 1_000_000, 1_500_000, '2.000');
+        $item->forceFill(['quantity' => 5, 'is_active' => true])->save();
+
+        app(SalesService::class)->complete(
+            $owner,
+            (string) Str::uuid(),
+            ['items' => [['inventory_item_id' => $item->id, 'quantity' => 3, 'discount_amount' => 0]]],
+            PaymentMethod::Cash,
+            4_500_000,
+            null,
+        );
+
+        $service = app(ReportService::class);
+        $profit = $service->generate(ReportType::GrossProfit, now()->startOfDay(), now()->endOfDay(), 'day', $owner, paginate: false);
+        $this->assertSame(4_500_000, $profit->totals['revenue']);
+        $this->assertSame(3_000_000, $profit->totals['acquisition_cost']);
+        $this->assertSame(1_500_000, $profit->totals['gross_profit']);
+
+        $category = $service->generate(ReportType::SalesByCategory, now()->startOfDay(), now()->endOfDay(), 'day', $owner, paginate: false);
+        $this->assertSame(3, $category->totals['quantity']);
+
+        $inventory = $service->generate(ReportType::InventoryByCategory, now()->startOfDay(), now()->endOfDay(), 'day', $owner, paginate: false);
+        $this->assertSame(2, $inventory->totals['available']);
+        $this->assertSame(4.0, (float) $inventory->totals['available_weight']);
+
+        $dashboard = app(\App\Services\DashboardService::class)->summary($owner);
+        $this->assertSame(2, $dashboard['availableItems']);
+        $this->assertSame(4.0, (float) $dashboard['availableGoldWeight']);
+    }
+
     private function completeSale(User $actor, InventoryItem $item): Sale
     {
         return app(SalesService::class)->complete(

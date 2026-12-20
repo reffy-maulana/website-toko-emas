@@ -14,6 +14,9 @@ use LogicException;
  * @property StockMovementType $movement_type
  * @property InventoryStatus|null $previous_status
  * @property InventoryStatus $new_status
+ * @property int|null $previous_quantity
+ * @property int|null $new_quantity
+ * @property int $quantity_delta
  * @property string|null $notes
  */
 #[Fillable([
@@ -21,6 +24,9 @@ use LogicException;
     'movement_type',
     'previous_status',
     'new_status',
+    'previous_quantity',
+    'new_quantity',
+    'quantity_delta',
     'reference_type',
     'reference_id',
     'notes',
@@ -36,6 +42,9 @@ class StockMovement extends Model
             'movement_type' => StockMovementType::class,
             'previous_status' => InventoryStatus::class,
             'new_status' => InventoryStatus::class,
+            'previous_quantity' => 'integer',
+            'new_quantity' => 'integer',
+            'quantity_delta' => 'integer',
         ];
     }
 

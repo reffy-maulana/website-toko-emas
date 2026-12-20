@@ -27,6 +27,10 @@ use LogicException;
  * @property CarbonInterface|null $completed_at
  * @property CarbonInterface|null $cancelled_at
  * @property string|null $cancellation_reason
+ * @property string|null $proof_path
+ * @property string|null $proof_original_name
+ * @property string|null $proof_mime_type
+ * @property int|null $proof_size_bytes
  */
 #[Fillable([
     'invoice_number',
@@ -44,6 +48,10 @@ use LogicException;
     'change_amount',
     'status',
     'notes',
+    'proof_path',
+    'proof_original_name',
+    'proof_mime_type',
+    'proof_size_bytes',
     'completed_at',
     'cancelled_at',
     'cancelled_by',
@@ -63,6 +71,7 @@ class Sale extends Model
             'grand_total' => 'integer',
             'paid_amount' => 'integer',
             'change_amount' => 'integer',
+            'proof_size_bytes' => 'integer',
             'transaction_date' => 'datetime',
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',

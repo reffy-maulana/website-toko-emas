@@ -25,8 +25,10 @@ class Customer extends Model
             }
         });
 
-        static::deleting(static function (): void {
-            throw new LogicException('Customer records cannot be permanently deleted.');
+        static::deleting(static function (self $customer): void {
+            if ($customer->sales()->exists() || $customer->buybacks()->exists()) {
+                throw new LogicException('Customer records with transaction or buyback history cannot be deleted.');
+            }
         });
     }
 
@@ -34,5 +36,11 @@ class Customer extends Model
     public function sales(): HasMany
     {
         return $this->hasMany(Sale::class);
+    }
+
+    /** @return HasMany<Buyback, $this> */
+    public function buybacks(): HasMany
+    {
+        return $this->hasMany(Buyback::class);
     }
 }

@@ -88,7 +88,7 @@ class Index extends Component
                 ReportType::cases(),
                 fn (ReportType $type): bool => $type !== ReportType::GrossProfit || auth()->user()->can(Ability::ViewGrossProfit->value),
             ),
-            'showGrouping' => in_array($this->reportType, [ReportType::Sales->value, ReportType::GrossProfit->value], true),
+            'showGrouping' => in_array($this->reportType, [ReportType::Sales->value, ReportType::Buybacks->value, ReportType::GrossProfit->value], true),
         ]);
     }
 

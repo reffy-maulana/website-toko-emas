@@ -85,7 +85,8 @@ class PrintingTest extends TestCase
                 ->assertOk()
                 ->assertSee($sale->invoice_number)
                 ->assertSee($item->name)
-                ->assertSee('Toko Melati')
+                ->assertSee('ANARA GOLD')
+                ->assertSee('images/anara-gold-logo.png')
                 ->assertSee('Terima kasih sudah berbelanja.')
                 ->assertDontSee('1.234.567');
         }
@@ -110,15 +111,17 @@ class PrintingTest extends TestCase
         $this->get(route('store-settings.calibration'))->assertForbidden();
     }
 
-    public function test_owner_can_update_print_settings_and_upload_store_logo(): void
+    public function test_owner_can_update_print_settings_and_store_identity_stays_locked(): void
     {
         Storage::fake('public');
         $owner = $this->userWithRole(UserRole::Owner);
         $this->actingAs($owner);
 
         Livewire::test(StoreSettingsPage::class)
-            ->set('storeName', 'Toko Emas Senja')
+            ->set('storeName', 'Toko Lain')
+            ->set('address', 'Jl. Pajajaran No. 10, Bogor')
             ->set('phone', '081234567890')
+            ->set('receiptFooter', 'Terima kasih telah bertransaksi.')
             ->set('defaultReceiptSize', '58')
             ->set('defaultLabelLayout', 'a4')
             ->set('labelWidthMm', '45')
@@ -128,15 +131,17 @@ class PrintingTest extends TestCase
             ->assertHasNoErrors();
 
         $settings = StoreSetting::query()->findOrFail(1);
-        $this->assertSame('Toko Emas Senja', $settings->store_name);
+        $this->assertSame('ANARA GOLD', $settings->store_name);
+        $this->assertSame('Jl. Pajajaran No. 10, Bogor', $settings->address);
+        $this->assertSame('081234567890', $settings->phone);
+        $this->assertSame('Terima kasih telah bertransaksi.', $settings->receipt_footer);
         $this->assertSame('58', $settings->default_receipt_size);
         $this->assertSame('a4', $settings->default_label_layout);
         $this->assertSame('45.00', $settings->label_width_mm);
         $this->assertSame('INV', $settings->invoice_prefix);
         $this->assertSame('IDR', $settings->currency_display);
         $this->assertSame('Asia/Jakarta', $settings->timezone);
-        $this->assertNotNull($settings->logo_path);
-        Storage::disk('public')->assertExists($settings->logo_path);
+        $this->assertNull($settings->logo_path);
         $this->assertDatabaseHas('audit_logs', ['action' => 'store-settings.updated', 'user_id' => $owner->id]);
 
         Livewire::test(StoreSettingsPage::class)

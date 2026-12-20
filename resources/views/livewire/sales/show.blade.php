@@ -57,7 +57,7 @@
                         <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700">
                             @foreach ($sale->items as $item)
                                 <tr wire:key="sale-item-{{ $item->id }}" class="bg-white dark:bg-zinc-800"><td class="px-4 py-3 text-left">{{ 1 + $loop->index }}</td>
-                                    <td class="px-4 py-3"><span class="font-mono text-xs">{{ $item->sku_snapshot }}</span><p class="mt-1 font-medium">{{ $item->item_name_snapshot }}</p></td>
+                                    <td class="px-4 py-3"><span class="text-xs">{{ $item->sku_snapshot }}</span><p class="mt-1 font-medium">{{ $item->item_name_snapshot }} @if($item->quantity > 1)<span class="text-xs font-normal text-zinc-600 dark:text-zinc-300">({{ $item->quantity }} {{ $item->unit_snapshot }})</span>@endif</p></td>
                                     <td class="px-4 py-3">{{ $item->gold_purity_snapshot }}<p class="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{{ number_format((float) $item->weight_grams_snapshot, 3, ',', '.') }} g</p></td>
                                     <td class="whitespace-nowrap px-4 py-3 text-left">Rp{{ number_format($item->unit_price, 0, ',', '.') }}</td>
                                     <td class="whitespace-nowrap px-4 py-3 text-left">Rp{{ number_format($item->discount_amount, 0, ',', '.') }}</td>
@@ -111,7 +111,7 @@
                     <flux:subheading>Catatan pembayaran tetap tersimpan. Barang akan dikembalikan ke stok tersedia.</flux:subheading>
                 </div>
                 <form wire:submit="cancelSale" class="space-y-4">
-                    <flux:textarea wire:model="cancellationReason" label="Alasan pembatalan" rows="3" maxlength="2000" required />
+                    <flux:textarea wire:model="cancellationReason" label="Alasan pembatalan" placeholder="Tuliskan alasan pembatalan transaksi" rows="3" maxlength="2000" required />
                     <flux:checkbox wire:model="refundConfirmed" label="Saya sudah memproses pengembalian dana secara manual." />
                     <flux:checkbox wire:model="itemsReturned" label="Saya sudah menerima kembali barang dalam kondisi layak jual." />
                     @error('refundConfirmed') <p role="alert" class="text-sm text-red-700 dark:text-red-300">Konfirmasi pengembalian dana wajib dicentang.</p> @enderror

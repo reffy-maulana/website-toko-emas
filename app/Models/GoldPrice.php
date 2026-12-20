@@ -9,6 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use LogicException;
 
+/**
+ * @property int $id
+ * @property int $gold_purity_id
+ * @property int $selling_price_per_gram
+ * @property CarbonInterface $effective_at
+ * @property int $created_by
+ */
 #[Fillable(['gold_purity_id', 'selling_price_per_gram', 'effective_at', 'created_by'])]
 class GoldPrice extends Model
 {
@@ -23,11 +30,7 @@ class GoldPrice extends Model
     protected static function booted(): void
     {
         static::updating(static function (): void {
-            throw new LogicException('Gold price records are append-only.');
-        });
-
-        static::deleting(static function (): void {
-            throw new LogicException('Gold price records are append-only.');
+            throw new LogicException('Gold price records are immutable.');
         });
     }
 

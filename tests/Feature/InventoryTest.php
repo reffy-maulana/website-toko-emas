@@ -248,15 +248,63 @@ class InventoryTest extends TestCase
         }
     }
 
-    public function test_sold_inventory_cannot_be_edited_or_permanently_deleted(): void
+    public function test_inventory_with_zero_stock_can_be_restocked_and_sales_history_prevents_deletion(): void
     {
         $admin = $this->userWithRole(UserRole::Admin);
-        $item = $this->createItem($admin, ['status' => InventoryStatus::Sold]);
+        $item = $this->createItem($admin, [
+            'status' => InventoryStatus::Sold,
+            'quantity' => 0,
+            'unit' => 'pasang',
+            'is_active' => true,
+        ]);
         $this->actingAs($admin);
 
         Livewire::test(Index::class)
             ->call('edit', $item->id)
-            ->assertHasErrors('inventory');
+            ->assertSet('quantity', '0')
+            ->assertSet('unit', 'pasang')
+            ->set('quantity', '4')
+            ->set('stockCorrectionReason', 'Restok barang dari pemasok')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $item->refresh();
+        $this->assertSame(4, $item->quantity);
+        $this->assertTrue($item->is_active);
+        $this->assertSame(InventoryStatus::Available, $item->status);
+        $this->assertDatabaseHas('stock_movements', [
+            'inventory_item_id' => $item->id,
+            'previous_quantity' => 0,
+            'new_quantity' => 4,
+            'quantity_delta' => 4,
+        ]);
+
+        // Items with sales history must still never be permanently deleted.
+        $sale = \App\Models\Sale::query()->create([
+            'idempotency_key' => (string) fake()->uuid(),
+            'cashier_id' => $admin->id,
+            'status' => 'completed',
+            'subtotal' => 2_500_000,
+            'discount_amount' => 0,
+            'order_discount_amount' => 0,
+            'grand_total' => 2_500_000,
+            'paid_amount' => 2_500_000,
+            'change_amount' => 0,
+        ]);
+        $sale->items()->create([
+            'inventory_item_id' => $item->id,
+            'sku_snapshot' => $item->sku,
+            'item_name_snapshot' => $item->name,
+            'category_snapshot' => $item->category->name,
+            'gold_purity_snapshot' => $item->goldPurity->name,
+            'weight_grams_snapshot' => (string) $item->weight_grams,
+            'quantity' => 1,
+            'unit_snapshot' => 'pasang',
+            'pricing_type_snapshot' => $item->pricing_type->value,
+            'unit_price' => 2_500_000,
+            'discount_amount' => 0,
+            'subtotal' => 2_500_000,
+        ]);
 
         try {
             $item->delete();

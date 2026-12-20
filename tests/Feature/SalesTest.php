@@ -8,6 +8,7 @@ use App\Enums\SaleStatus;
 use App\Enums\StockMovementType;
 use App\Enums\UserRole;
 use App\Livewire\Customers\Index;
+use App\Livewire\Sales\History;
 use App\Livewire\Sales\PointOfSale;
 use App\Models\Category;
 use App\Models\Customer;
@@ -24,6 +25,8 @@ use App\Services\SalesService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -74,7 +77,7 @@ class SalesTest extends TestCase
         $this->get(route('customers.show', $customer->id))
             ->assertOk()
             ->assertSee('Ayu Pelanggan')
-            ->assertSee('Transaksi selesai')
+            ->assertSee('Pembelian selesai')
             ->assertSee('Rp2.500.000');
 
         Livewire::test(Index::class)
@@ -200,17 +203,24 @@ class SalesTest extends TestCase
         }
     }
 
-    public function test_checkout_rejects_underpayment_overpayment_and_items_without_cost(): void
+    public function test_checkout_rejects_underpayment_non_cash_overpayment_and_items_without_cost(): void
     {
         $admin = $this->userWithRole(UserRole::Admin);
         $item = $this->createItem($admin, ['purchase_cost' => 100_000]);
         $sales = app(SalesService::class);
         $payload = ['items' => [['inventory_item_id' => $item->id, 'discount_amount' => 0]]];
 
+        try {
+            $sales->complete($admin, (string) Str::uuid(), $payload, PaymentMethod::Cash, 2_499_999, null);
+            $this->fail('Cash checkout must reject underpayment.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('paymentAmount', $exception->errors());
+        }
+
         foreach ([2_499_999, 2_500_001] as $amount) {
             try {
-                $sales->complete($admin, (string) Str::uuid(), $payload, PaymentMethod::Cash, $amount, null);
-                $this->fail('Checkout must require exact payment.');
+                $sales->complete($admin, (string) Str::uuid(), $payload, PaymentMethod::BankTransfer, $amount, null);
+                $this->fail('Non-cash checkout must require exact payment.');
             } catch (ValidationException $exception) {
                 $this->assertArrayHasKey('paymentAmount', $exception->errors());
             }
@@ -236,6 +246,46 @@ class SalesTest extends TestCase
         $this->assertSame(InventoryStatus::Available, $itemWithoutCost->fresh()->status);
         $this->assertSame(0, Sale::query()->count());
         $this->assertSame(0, Payment::query()->count());
+
+        $cashSale = $sales->complete($admin, (string) Str::uuid(), $payload, PaymentMethod::Cash, 2_600_000, null);
+        $this->assertSame(2_500_000, $cashSale->grand_total);
+        $this->assertSame(2_600_000, $cashSale->paid_amount);
+        $this->assertSame(100_000, $cashSale->change_amount);
+        $this->assertSame(InventoryStatus::Sold, $item->fresh()->status);
+    }
+
+    public function test_pos_checkout_uploads_compressed_proof_and_opens_receipt_modal(): void
+    {
+        Storage::fake('local');
+        $cashier = $this->userWithRole(UserRole::Cashier);
+        $item = $this->createItem($cashier, ['purchase_cost' => 1_800_000]);
+        $proof = UploadedFile::fake()->image('bukti-bayar.jpg', 2400, 1800);
+
+        $component = Livewire::actingAs($cashier)
+            ->test(PointOfSale::class)
+            ->call('addItem', $item->id)
+            ->call('startCheckout')
+            ->set('paymentMethod', PaymentMethod::Cash->value)
+            ->set('paymentAmount', '2600000')
+            ->set('paymentProof', $proof)
+            ->call('completeSale')
+            ->assertHasNoErrors()
+            ->assertSet('showCheckout', false)
+            ->assertSet('showReceiptModal', true);
+
+        $saleId = $component->get('completedSaleId');
+        $sale = Sale::query()->findOrFail($saleId);
+
+        $this->assertSame(2_500_000, $sale->grand_total);
+        $this->assertSame(2_600_000, $sale->paid_amount);
+        $this->assertSame(100_000, $sale->change_amount);
+        $this->assertNotNull($sale->proof_path);
+        Storage::disk('local')->assertExists($sale->proof_path);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'sale.proof_uploaded',
+            'entity_type' => Sale::class,
+            'entity_id' => $sale->id,
+        ]);
     }
 
     public function test_cashier_cannot_apply_discounts_even_when_request_is_tampered(): void
@@ -328,6 +378,65 @@ class SalesTest extends TestCase
             'status' => InventoryStatus::Available,
             'created_by' => $actor->id,
             ...$attributes,
+        ]);
+    }
+
+    public function test_sales_history_can_open_and_close_pdf_receipt_preview_modal(): void
+    {
+        $cashier = $this->userWithRole(UserRole::Cashier);
+        $item = $this->createItem($cashier, ['purchase_cost' => 1_800_000]);
+        $sale = $this->completeSale($cashier, $item);
+
+        Livewire::actingAs($cashier)
+            ->test(History::class)
+            ->assertSee($sale->invoice_number)
+            ->assertSee('Unduh Nota')
+            ->call('openReceiptPreview', $sale->id)
+            ->assertSet('showReceiptModal', true)
+            ->assertSet('previewSaleId', $sale->id)
+            ->assertSet('previewInvoiceNumber', $sale->invoice_number)
+            ->assertSee(route('sales.receipt', $sale->id))
+            ->call('closeReceiptPreview')
+            ->assertSet('showReceiptModal', false)
+            ->assertSet('previewSaleId', null);
+    }
+
+    public function test_multi_quantity_pos_sale_decrements_stock_and_cancel_restores_it(): void
+    {
+        $owner = $this->userWithRole(UserRole::Owner);
+        $item = $this->createItem($owner, [
+            'purchase_cost' => 1_800_000,
+            'fixed_selling_price' => 2_500_000,
+            'quantity' => 5,
+            'unit' => 'pasang',
+            'is_active' => true,
+        ]);
+
+        $component = Livewire::actingAs($owner)
+            ->test(PointOfSale::class)
+            ->call('addItem', $item->id)
+            ->call('incrementItem', $item->id)
+            ->call('startCheckout')
+            ->set('paymentMethod', PaymentMethod::Cash->value)
+            ->set('paymentAmount', '5000000')
+            ->call('completeSale')
+            ->assertHasNoErrors();
+
+        $sale = Sale::query()->findOrFail($component->get('completedSaleId'));
+        $this->assertSame(5_000_000, $sale->grand_total);
+        $this->assertSame(2, $sale->items()->first()->quantity);
+        $this->assertSame('pasang', $sale->items()->first()->unit_snapshot);
+        $this->assertSame(3, $item->fresh()->quantity);
+        $this->assertSame(InventoryStatus::Available, $item->fresh()->status);
+
+        app(SalesService::class)->cancel($sale, $owner, 'Pelanggan batal beli', true, true);
+        $this->assertSame(5, $item->fresh()->quantity);
+        $this->assertDatabaseHas('stock_movements', [
+            'inventory_item_id' => $item->id,
+            'movement_type' => StockMovementType::SaleCancelled->value,
+            'previous_quantity' => 3,
+            'new_quantity' => 5,
+            'quantity_delta' => 2,
         ]);
     }
 

@@ -19,11 +19,20 @@ class StockMovementService
         User $actor,
         ?string $notes = null,
         ?Model $reference = null,
+        ?int $previousQuantity = null,
+        ?int $newQuantity = null,
     ): StockMovement {
+        $quantityDelta = ($previousQuantity !== null && $newQuantity !== null)
+            ? $newQuantity - $previousQuantity
+            : 0;
+
         $movement = new StockMovement([
             'movement_type' => $type,
             'previous_status' => $previousStatus,
             'new_status' => $newStatus,
+            'previous_quantity' => $previousQuantity,
+            'new_quantity' => $newQuantity,
+            'quantity_delta' => $quantityDelta,
             'notes' => $notes,
             'created_by' => $actor->getKey(),
         ]);

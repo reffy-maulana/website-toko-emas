@@ -74,10 +74,10 @@
             </div>
 
             <form wire:submit="save" class="space-y-4">
-                <flux:input wire:model="name" label="Nama kadar" required maxlength="120" />
-                <flux:input wire:model="karat" label="Karat" type="number" min="1" max="24" step="0.01" required inputmode="decimal" />
-                <flux:input wire:model="purityPercentage" label="Kemurnian (%)" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" />
-                <flux:textarea wire:model="description" label="Deskripsi" rows="3" />
+                <flux:input wire:model="name" label="Nama kadar" placeholder="Mis. 24K (99.9%) atau 18K (75%)" required maxlength="120" />
+                <flux:input wire:model="karat" label="Karat" placeholder="Mis. 24 atau 18" type="number" min="1" max="24" step="0.01" required inputmode="decimal" />
+                <flux:input wire:model="purityPercentage" label="Kemurnian (%)" placeholder="Mis. 99.90 atau 75.00" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" />
+                <flux:textarea wire:model="description" label="Deskripsi" placeholder="Keterangan tambahan kadar emas (opsional)" rows="3" />
                 <flux:checkbox wire:model="isActive" label="Kadar aktif" />
 
                 <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">

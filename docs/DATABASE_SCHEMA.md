@@ -52,3 +52,16 @@ This is the target domain schema from the project brief plus the implemented tab
 - Inventory indexes on `status`, `(category_id, status)`, `(gold_purity_id, status)`, `(supplier_id, status)`, and `(received_at, status)`.
 - Sales and payment indexes on `created_at` / `paid_at`, `status`, and their foreign keys.
 - Gold price index on `(gold_purity_id, effective_at)` for latest-effective-price lookups.
+
+### Buybacks
+
+- `buybacks`: records customer gold buyback transactions (`buyback_number` unique `BB-YYYYMMDD-0001`, optional `customer_id`, `seller_name`, `seller_phone`, `seller_identity_number`, `item_name`, `gold_purity_id`, `gold_purity_snapshot`, `weight_grams` as `DECIMAL(10,3)`, `price_per_gram` and `total_amount` as unsigned big integer Rupiah, `payment_method`, `reference_number`, private proof metadata `proof_path`/`proof_original_name`/`proof_mime_type`/`proof_size_bytes`, `transaction_date`, `notes`, `handled_by`). Foreign keys use `restrictOnDelete()` to preserve financial history.
+- `buyback_sequences`: daily sequence counter (`sequence_date` primary key, `next_number`) locked inside a DB transaction when allocating `buyback_number`.
+
+## Quantity, Unit & Proof Columns (2026-12 Update)
+
+- `inventory_items` adds `quantity` (`unsignedInteger`, default `1`), `unit` (`string(20)`, default `'pcs'`: `pcs`, `pasang`, `set`, `batang`, `keping`), and `is_active` (`boolean`, default `true`), indexed on `['is_active', 'quantity']`.
+- `sale_items` adds `quantity` (`unsignedInteger`, default `1`) and `unit_snapshot` (`string(20)`, default `'pcs'`).
+- `stock_movements` adds `previous_quantity` (`unsignedInteger`, nullable), `new_quantity` (`unsignedInteger`, nullable), and `quantity_delta` (`integer`, default `0`).
+- `sales` adds `proof_path`, `proof_original_name`, `proof_mime_type`, and `proof_size_bytes` for optional compressed transaction proof photos stored on the private `local` disk.
+- `store_settings` adds `receipt_tagline`, `receipt_instagram`, `receipt_purchase_notes`, and `receipt_sale_statement`. `store_name` and header logo are locked to `ANARA GOLD` / `public/images/anara-gold-logo.png` in the UI and receipt templates.

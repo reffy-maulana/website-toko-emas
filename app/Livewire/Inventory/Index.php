@@ -5,6 +5,7 @@ namespace App\Livewire\Inventory;
 use App\Enums\Ability;
 use App\Enums\InventoryPricingType;
 use App\Enums\InventoryStatus;
+use App\Enums\InventoryUnit;
 use App\Models\Category;
 use App\Models\GoldPurity;
 use App\Models\InventoryItem;
@@ -47,13 +48,27 @@ class Index extends Component
     /** @var array<int, int|string> */
     public array $selectedIds = [];
 
+    public bool $selectMode = false;
+
+    public bool $showLabelPreviewModal = false;
+
+    public string $labelPreviewUrl = '';
+
     public bool $showModal = false;
 
     public bool $showStatusModal = false;
 
+    public bool $showDeleteModal = false;
+
     public ?int $editingId = null;
 
     public ?int $statusItemId = null;
+
+    public ?int $deletingId = null;
+
+    public string $editStatus = '';
+
+    public string $editStatusReason = '';
 
     public string $statusReason = '';
 
@@ -68,6 +83,14 @@ class Index extends Component
     public string $supplierId = '';
 
     public string $weightGrams = '';
+
+    public string $quantity = '1';
+
+    public string $unit = 'pcs';
+
+    public bool $isActive = true;
+
+    public string $stockCorrectionReason = '';
 
     public ?string $purchaseCost = null;
 
@@ -135,6 +158,39 @@ class Index extends Component
         $this->resetPage();
     }
 
+    public function toggleSelectMode(): void
+    {
+        $this->authorize('print-qr-labels');
+        $this->selectMode = ! $this->selectMode;
+
+        if (! $this->selectMode) {
+            $this->selectedIds = [];
+            $this->showLabelPreviewModal = false;
+            $this->labelPreviewUrl = '';
+        }
+    }
+
+    public function openLabelPreview(): void
+    {
+        $this->authorize('print-qr-labels');
+        $validated = $this->validate([
+            'selectedIds' => ['required', 'array', 'min:1', 'max:100'],
+            'selectedIds.*' => ['required', 'integer', 'distinct', 'min:1'],
+        ], [
+            'selectedIds.required' => 'Pilih minimal satu barang untuk dicetak.',
+            'selectedIds.min' => 'Pilih minimal satu barang untuk dicetak.',
+        ]);
+
+        $this->labelPreviewUrl = route('inventory.labels.batch', ['ids' => $validated['selectedIds']]);
+        $this->showLabelPreviewModal = true;
+    }
+
+    public function closeLabelPreview(): void
+    {
+        $this->showLabelPreviewModal = false;
+        $this->labelPreviewUrl = '';
+    }
+
     public function printSelectedLabels(): RedirectResponse
     {
         $this->authorize('print-qr-labels');
@@ -159,18 +215,16 @@ class Index extends Component
         $this->authorize('manage-inventory');
         $item = InventoryItem::query()->findOrFail($id);
 
-        if ($item->status === InventoryStatus::Sold) {
-            $this->addError('inventory', 'Barang terjual tidak dapat diubah dari form inventaris.');
-
-            return;
-        }
-
         $this->editingId = $item->id;
         $this->name = $item->name;
         $this->categoryId = (string) $item->category_id;
         $this->goldPurityId = (string) $item->gold_purity_id;
         $this->supplierId = (string) ($item->supplier_id ?? '');
         $this->weightGrams = (string) $item->weight_grams;
+        $this->quantity = (string) $item->quantity;
+        $this->unit = $item->unit->value;
+        $this->isActive = (bool) $item->is_active;
+        $this->stockCorrectionReason = '';
         $this->purchaseCost = auth()->user()->can(Ability::ViewPurchaseCosts->value)
             ? (string) ($item->purchase_cost ?? '')
             : null;
@@ -180,6 +234,8 @@ class Index extends Component
         $this->makingFee = (string) $item->making_fee;
         $this->receivedAt = $item->received_at->format('Y-m-d\TH:i');
         $this->notes = $item->notes ?? '';
+        $this->editStatus = $item->status->value;
+        $this->editStatusReason = '';
         $this->removeImage = false;
         $this->image = null;
         $this->resetValidation();
@@ -191,13 +247,18 @@ class Index extends Component
         $this->authorize('manage-inventory');
         $currentItem = $this->editingId === null ? null : InventoryItem::query()->findOrFail($this->editingId);
         $canViewCosts = auth()->user()->can(Ability::ViewPurchaseCosts->value);
+        $qtyChanged = $currentItem !== null && (int) $this->quantity !== (int) $currentItem->quantity;
 
-        $validated = $this->validate([
+        $rules = [
             'name' => ['required', 'string', 'max:160'],
             'categoryId' => ['required', 'integer', $this->activeReferenceRule('categories', $currentItem?->category_id)],
             'goldPurityId' => ['required', 'integer', $this->activeReferenceRule('gold_purities', $currentItem?->gold_purity_id)],
             'supplierId' => ['nullable', 'integer', $this->activeReferenceRule('suppliers', $currentItem?->supplier_id)],
             'weightGrams' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
+            'quantity' => ['required', 'integer', 'min:0', 'max:1000000'],
+            'unit' => ['required', Rule::in(InventoryUnit::values())],
+            'isActive' => ['boolean'],
+            'stockCorrectionReason' => ['nullable', 'string', 'max:1000'],
             'purchaseCost' => $canViewCosts ? ['nullable', 'integer', 'min:0'] : ['nullable'],
             'pricingType' => ['required', Rule::in(array_map(static fn (InventoryPricingType $type): string => $type->value, InventoryPricingType::cases()))],
             'fixedSellingPrice' => $this->pricingType === InventoryPricingType::Fixed->value
@@ -211,6 +272,13 @@ class Index extends Component
             'notes' => ['nullable', 'string', 'max:4000'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'removeImage' => ['boolean'],
+        ];
+
+        $validated = $this->validate($rules, [
+            'quantity.required' => 'Jumlah stok wajib diisi.',
+            'quantity.integer' => 'Jumlah stok harus berupa angka bulat.',
+            'quantity.min' => 'Jumlah stok tidak boleh negatif.',
+            'unit.required' => 'Pilih satuan barang.',
         ]);
 
         $attributes = [
@@ -219,6 +287,9 @@ class Index extends Component
             'gold_purity_id' => (int) $validated['goldPurityId'],
             'supplier_id' => ($validated['supplierId'] ?? '') === '' ? null : (int) $validated['supplierId'],
             'weight_grams' => $validated['weightGrams'],
+            'quantity' => (int) $validated['quantity'],
+            'unit' => $validated['unit'],
+            'is_active' => (bool) ($validated['isActive'] ?? true),
             'pricing_type' => $validated['pricingType'],
             'fixed_selling_price' => isset($validated['fixedSellingPrice']) ? (int) $validated['fixedSellingPrice'] : null,
             'total_selling_price_override' => isset($validated['totalSellingPriceOverride']) ? (int) $validated['totalSellingPriceOverride'] : null,
@@ -235,8 +306,16 @@ class Index extends Component
             $inventoryService->create($attributes, $this->image, auth()->user());
             Flux::toast(variant: 'success', text: 'Barang berhasil ditambahkan ke inventaris.');
         } else {
-            $inventoryService->update($currentItem, $attributes, $this->image, $this->removeImage, auth()->user());
-            Flux::toast(variant: 'success', text: 'Data barang berhasil diperbarui.');
+            $inventoryService->update(
+                $currentItem,
+                $attributes,
+                $this->image,
+                $this->removeImage,
+                auth()->user(),
+                $qtyChanged ? $validated['stockCorrectionReason'] : null,
+            );
+
+            Flux::toast(variant: 'success', text: $qtyChanged ? 'Data dan stok barang berhasil diperbarui.' : 'Data barang berhasil diperbarui.');
         }
 
         $this->showModal = false;
@@ -295,6 +374,44 @@ class Index extends Component
         $this->resetValidation();
     }
 
+    public function confirmDelete(int $id): void
+    {
+        $this->authorize('manage-inventory');
+        InventoryItem::query()->findOrFail($id);
+        $this->deletingId = $id;
+        $this->resetValidation(['delete']);
+        $this->showDeleteModal = true;
+    }
+
+    public function closeDeleteModal(): void
+    {
+        $this->authorize('manage-inventory');
+        $this->showDeleteModal = false;
+        $this->deletingId = null;
+        $this->resetValidation(['delete']);
+    }
+
+    public function deleteItem(InventoryService $inventoryService): void
+    {
+        $this->authorize('manage-inventory');
+
+        if ($this->deletingId === null) {
+            return;
+        }
+
+        $item = InventoryItem::query()->findOrFail($this->deletingId);
+        $inventoryService->delete($item, auth()->user());
+
+        $this->selectedIds = array_values(array_filter(
+            $this->selectedIds,
+            static fn (int|string $selected): bool => (int) $selected !== $item->id,
+        ));
+        $this->showDeleteModal = false;
+        $this->deletingId = null;
+        $this->resetPage();
+        Flux::toast(variant: 'success', text: 'Barang berhasil dihapus.');
+    }
+
     public function render(): View
     {
         $this->authorize('manage-inventory');
@@ -309,6 +426,7 @@ class Index extends Component
 
         $items = InventoryItem::query()
             ->with(['category', 'goldPurity', 'supplier'])
+            ->withCount('saleItems')
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('sku', 'like', "%{$search}%")
@@ -319,7 +437,10 @@ class Index extends Component
             ->when($categoryId !== null, fn (Builder $query) => $query->where('category_id', $categoryId))
             ->when($purityId !== null, fn (Builder $query) => $query->where('gold_purity_id', $purityId))
             ->when($supplierId !== null, fn (Builder $query) => $query->where('supplier_id', $supplierId))
-            ->when($status !== null, fn (Builder $query) => $query->where('status', $status->value))
+            ->when($this->statusFilter === 'available', fn (Builder $query) => $query->where('is_active', true)->where('quantity', '>', 0))
+            ->when($this->statusFilter === 'out_of_stock', fn (Builder $query) => $query->where('is_active', true)->where('quantity', 0))
+            ->when($this->statusFilter === 'inactive', fn (Builder $query) => $query->where('is_active', false))
+            ->when($status !== null && ! in_array($this->statusFilter, ['available', 'out_of_stock', 'inactive'], true), fn (Builder $query) => $query->where('status', $status->value))
             ->when($receivedFrom !== null, fn (Builder $query) => $query->whereDate('received_at', '>=', $receivedFrom))
             ->when($receivedTo !== null, fn (Builder $query) => $query->whereDate('received_at', '<=', $receivedTo))
             ->orderByDesc('received_at')
@@ -332,6 +453,7 @@ class Index extends Component
 
         $editingItem = $this->editingId === null ? null : InventoryItem::query()->find($this->editingId);
         $statusItem = $this->statusItemId === null ? null : InventoryItem::query()->find($this->statusItemId);
+        $deletingItem = $this->deletingId === null ? null : InventoryItem::query()->with('supplier:id,name')->withCount('saleItems')->find($this->deletingId);
         $allowedStatusOptions = $statusItem === null ? [] : $this->allowedNextStatuses($statusItem->status);
 
         return view('livewire.inventory.index', [
@@ -340,9 +462,12 @@ class Index extends Component
             'purities' => GoldPurity::query()->where('is_active', true)->orderByDesc('karat')->orderBy('name')->get(),
             'suppliers' => Supplier::query()->where('is_active', true)->orderBy('name')->get(),
             'statuses' => InventoryStatus::cases(),
+            'units' => InventoryUnit::cases(),
             'pricingTypes' => InventoryPricingType::cases(),
             'editingItem' => $editingItem,
             'statusItem' => $statusItem,
+            'deletingItem' => $deletingItem,
+            'editStatusOptions' => $editingItem === null ? [] : $this->allowedNextStatuses($editingItem->status),
             'allowedStatusOptions' => $allowedStatusOptions,
             'pricePreview' => $inventoryService->pricePreview(
                 $this->pricingType,
@@ -371,7 +496,13 @@ class Index extends Component
             'image',
             'removeImage',
             'notes',
+            'editStatus',
+            'editStatusReason',
+            'stockCorrectionReason',
         );
+        $this->quantity = '1';
+        $this->unit = InventoryUnit::Pcs->value;
+        $this->isActive = true;
         $this->pricingType = InventoryPricingType::PerGram->value;
         $this->makingFee = '0';
         $this->receivedAt = now()->format('Y-m-d\TH:i');

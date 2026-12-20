@@ -5,26 +5,34 @@ namespace App\Livewire\Sales;
 use App\Enums\Ability;
 use App\Enums\InventoryStatus;
 use App\Enums\PaymentMethod;
+use App\Http\Controllers\Printing\ReceiptPrintController;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\GoldPurity;
 use App\Models\InventoryItem;
+use App\Services\AuditLogService;
 use App\Services\CustomerService;
 use App\Services\InventoryService;
+use App\Services\ProofImageService;
 use App\Services\SalesService;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Throwable;
 
 #[Title('Point of Sale')]
 class PointOfSale extends Component
 {
+    use WithFileUploads;
     use WithPagination;
 
     public string $search = '';
@@ -35,7 +43,7 @@ class PointOfSale extends Component
 
     public string $purityFilter = '';
 
-    /** @var array<int|string, array{discount_amount: string}> */
+    /** @var array<int|string, array{quantity?: int|string, discount_amount: string}> */
     public array $cart = [];
 
     public string $customerSearch = '';
@@ -56,11 +64,25 @@ class PointOfSale extends Component
 
     public string $referenceNumber = '';
 
+    public ?TemporaryUploadedFile $paymentProof = null;
+
     public bool $showCheckout = false;
+
+    public bool $showReceiptModal = false;
 
     public bool $showQrScanner = false;
 
     public bool $showQuickCustomer = false;
+
+    public bool $showRemoveItemModal = false;
+
+    public ?int $removingItemId = null;
+
+    public string $removingItemLabel = '';
+
+    public bool $showDiscardDraftModal = false;
+
+    public ?int $discardingDraftId = null;
 
     public string $quickCustomerName = '';
 
@@ -111,6 +133,12 @@ class PointOfSale extends Component
     {
         $this->authorize('create-sales');
         $identifier = trim($this->identifier);
+        $usedSearch = false;
+
+        if ($identifier === '') {
+            $identifier = trim($this->search);
+            $usedSearch = $identifier !== '';
+        }
 
         if ($identifier === '') {
             $this->addError('identifier', 'Masukkan SKU atau token QR barang.');
@@ -119,8 +147,9 @@ class PointOfSale extends Component
         }
 
         $item = InventoryItem::query()
-            ->select(['id'])
-            ->where('status', InventoryStatus::Available->value)
+            ->select(['id', 'quantity', 'is_active'])
+            ->where('is_active', true)
+            ->where('quantity', '>', 0)
             ->where(function (Builder $query) use ($identifier): void {
                 $query->where('sku', $identifier)->orWhere('qr_token', $identifier);
             })
@@ -134,32 +163,123 @@ class PointOfSale extends Component
 
         $this->addItem($item->id);
         $this->identifier = '';
+
+        if ($usedSearch) {
+            $this->search = '';
+        }
     }
 
     public function addItem(int $id): void
     {
         $this->authorize('create-sales');
         $item = InventoryItem::query()
-            ->select(['id'])
+            ->select(['id', 'quantity', 'unit', 'is_active'])
             ->whereKey($id)
-            ->where('status', InventoryStatus::Available->value)
+            ->where('is_active', true)
+            ->where('quantity', '>', 0)
             ->firstOrFail();
 
         if (array_key_exists($item->id, $this->cart)) {
-            $this->addError('cart', 'Barang tersebut sudah ada di keranjang.');
+            $currentQty = max(1, (int) ($this->cart[$item->id]['quantity'] ?? 1));
+            if ($currentQty < $item->quantity) {
+                $this->cart[$item->id]['quantity'] = $currentQty + 1;
+                $this->resetValidation(['identifier', 'cart']);
+            } else {
+                $this->addError('cart', "Stok tersedia hanya {$item->quantity} {$item->unit->label()}.");
+            }
 
             return;
         }
 
         $this->resetValidation(['identifier', 'cart']);
-        $this->cart[$item->id] = ['discount_amount' => '0'];
+        $this->cart[$item->id] = ['quantity' => 1, 'discount_amount' => '0'];
     }
 
-    public function removeItem(int $id): void
+    public function incrementItem(int $id): void
     {
         $this->authorize('create-sales');
-        unset($this->cart[$id]);
-        unset($this->cart[(string) $id]);
+        if (! array_key_exists($id, $this->cart)) {
+            return;
+        }
+
+        $item = InventoryItem::query()->select(['id', 'quantity', 'unit', 'is_active'])->find($id);
+        if (! $item instanceof InventoryItem || ! $item->is_active) {
+            return;
+        }
+
+        $currentQty = max(1, (int) ($this->cart[$id]['quantity'] ?? 1));
+        if ($currentQty < $item->quantity) {
+            $this->cart[$id]['quantity'] = $currentQty + 1;
+            $this->resetValidation('cart');
+        } else {
+            $this->addError('cart', "Stok tersedia hanya {$item->quantity} {$item->unit->label()}.");
+        }
+    }
+
+    public function decrementItem(int $id): void
+    {
+        $this->authorize('create-sales');
+        if (! array_key_exists($id, $this->cart)) {
+            return;
+        }
+
+        $currentQty = max(1, (int) ($this->cart[$id]['quantity'] ?? 1));
+        if ($currentQty > 1) {
+            $this->cart[$id]['quantity'] = $currentQty - 1;
+            $this->resetValidation('cart');
+        }
+    }
+
+    public function setItemQuantity(int $id, mixed $value): void
+    {
+        $this->authorize('create-sales');
+        if (! array_key_exists($id, $this->cart)) {
+            return;
+        }
+
+        $item = InventoryItem::query()->select(['id', 'quantity', 'unit', 'is_active'])->find($id);
+        if (! $item instanceof InventoryItem || ! $item->is_active || $item->quantity <= 0) {
+            unset($this->cart[$id]);
+
+            return;
+        }
+
+        $requested = is_numeric($value) ? (int) $value : 1;
+        $this->cart[$id]['quantity'] = max(1, min($item->quantity, $requested));
+        $this->resetValidation('cart');
+    }
+
+    public function confirmRemoveItem(int $id): void
+    {
+        $this->authorize('create-sales');
+        $item = InventoryItem::query()->select(['id', 'sku', 'name'])->find($id);
+        $this->removingItemId = $id;
+        $this->removingItemLabel = $item !== null ? "{$item->sku} · {$item->name}" : "Barang #{$id}";
+        $this->showRemoveItemModal = true;
+    }
+
+    public function closeRemoveItemModal(): void
+    {
+        $this->authorize('create-sales');
+        $this->showRemoveItemModal = false;
+        $this->removingItemId = null;
+        $this->removingItemLabel = '';
+    }
+
+    public function removeItem(?int $id = null): void
+    {
+        $this->authorize('create-sales');
+        $targetId = $id ?? $this->removingItemId;
+
+        if ($targetId === null) {
+            return;
+        }
+
+        unset($this->cart[$targetId]);
+        unset($this->cart[(string) $targetId]);
+        $this->showRemoveItemModal = false;
+        $this->removingItemId = null;
+        $this->removingItemLabel = '';
     }
 
     public function selectCustomer(int $id): void
@@ -233,6 +353,7 @@ class PointOfSale extends Component
 
         foreach ($sale->items as $item) {
             $this->cart[$item->inventory_item_id] = [
+                'quantity' => max(1, (int) $item->quantity),
                 'discount_amount' => (string) $item->discount_amount,
             ];
         }
@@ -250,16 +371,39 @@ class PointOfSale extends Component
         Flux::toast(variant: 'success', text: 'Draft dimuat kembali. Harga akan dihitung ulang saat checkout.');
     }
 
-    public function discardDraft(int $id, SalesService $salesService): void
+    public function confirmDiscardDraft(int $id): void
     {
         $this->authorize('create-sales');
+        $this->discardingDraftId = $id;
+        $this->showDiscardDraftModal = true;
+    }
+
+    public function closeDiscardDraftModal(): void
+    {
+        $this->authorize('create-sales');
+        $this->showDiscardDraftModal = false;
+        $this->discardingDraftId = null;
+    }
+
+    public function discardDraft(?int $id = null, ?SalesService $salesService = null): void
+    {
+        $this->authorize('create-sales');
+        $targetId = $id ?? $this->discardingDraftId;
+
+        if ($targetId === null) {
+            return;
+        }
+
+        $service = $salesService ?? app(SalesService::class);
         $this->resetValidation();
-        $key = $salesService->discardDraft(auth()->user(), $id);
+        $key = $service->discardDraft(auth()->user(), $targetId);
 
         if ($key === $this->idempotencyKey) {
             $this->startNewTransaction();
         }
 
+        $this->showDiscardDraftModal = false;
+        $this->discardingDraftId = null;
         Flux::toast(variant: 'success', text: 'Draft berhasil dihapus.');
     }
 
@@ -281,18 +425,52 @@ class PointOfSale extends Component
         $this->paymentAmount = (string) $sale->grand_total;
     }
 
-    public function completeSale(SalesService $salesService): void
+    public function removePaymentProof(): void
     {
+        $this->authorize('create-sales');
+        $this->paymentProof = null;
+        $this->resetValidation('paymentProof');
+    }
+
+    public function openReceiptModal(): void
+    {
+        $this->authorize('print-receipts');
+
+        if ($this->completedSaleId !== null) {
+            $this->showReceiptModal = true;
+        }
+    }
+
+    public function closeReceiptModal(): void
+    {
+        $this->authorize('create-sales');
+        $this->showReceiptModal = false;
+    }
+
+    public function completeSale(
+        SalesService $salesService,
+        ProofImageService $proofImageService,
+        AuditLogService $auditLogService,
+    ): void {
         $this->authorize('create-sales');
         $this->authorize('record-payments');
         $validated = $this->validate([
             'paymentMethod' => ['required', Rule::in(array_map(static fn (PaymentMethod $method): string => $method->value, PaymentMethod::cases()))],
             'paymentAmount' => ['required', 'integer', 'min:0'],
             'referenceNumber' => ['nullable', 'string', 'max:120'],
+            'paymentProof' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'paymentAmount.required' => 'Masukkan nominal uang masuk.',
+            'paymentAmount.integer' => 'Nominal pembayaran harus berupa angka bulat Rupiah.',
+            'paymentAmount.min' => 'Nominal pembayaran tidak boleh negatif.',
+            'paymentProof.image' => 'Bukti transaksi harus berupa gambar.',
+            'paymentProof.mimes' => 'Format bukti transaksi harus JPG, PNG, atau WebP.',
+            'paymentProof.max' => 'Ukuran bukti transaksi maksimal 5 MB.',
         ]);
 
+        $actor = auth()->user();
         $sale = $salesService->complete(
-            auth()->user(),
+            $actor,
             $this->idempotencyKey,
             $this->draftPayload(),
             PaymentMethod::from($validated['paymentMethod']),
@@ -300,10 +478,39 @@ class PointOfSale extends Component
             trim((string) ($validated['referenceNumber'] ?? '')) ?: null,
         );
 
+        if ($this->paymentProof instanceof TemporaryUploadedFile) {
+            $stored = $proofImageService->store(
+                $this->paymentProof,
+                ReceiptPrintController::PROOF_DIRECTORY,
+                ReceiptPrintController::PROOF_DISK,
+            );
+            $storedPath = $stored['path'];
+
+            try {
+                $sale->forceFill([
+                    'proof_path' => $storedPath,
+                    'proof_original_name' => Str::limit($this->paymentProof->getClientOriginalName(), 255, ''),
+                    'proof_mime_type' => $stored['mime_type'],
+                    'proof_size_bytes' => $stored['size_bytes'],
+                ])->save();
+
+                $auditLogService->record($actor, 'sale.proof_uploaded', $sale, null, [
+                    'proof_path' => $storedPath,
+                    'proof_mime_type' => $stored['mime_type'],
+                    'proof_size_bytes' => $stored['size_bytes'],
+                ]);
+            } catch (Throwable $exception) {
+                Storage::disk(ReceiptPrintController::PROOF_DISK)->delete($storedPath);
+
+                throw $exception;
+            }
+        }
+
         $this->completedSaleId = $sale->id;
         $this->completedInvoiceNumber = (string) $sale->invoice_number;
         $this->showCheckout = false;
-        $this->reset('cart', 'customerId', 'customerName', 'customerPhone', 'notes', 'orderDiscountAmount', 'paymentAmount', 'referenceNumber');
+        $this->showReceiptModal = $actor->can(Ability::PrintReceipts->value);
+        $this->reset('cart', 'customerId', 'customerName', 'customerPhone', 'notes', 'orderDiscountAmount', 'paymentAmount', 'referenceNumber', 'paymentProof');
         $this->paymentMethod = PaymentMethod::Cash->value;
         $this->idempotencyKey = (string) Str::uuid();
         Flux::toast(variant: 'success', text: "Transaksi {$this->completedInvoiceNumber} berhasil disimpan.");
@@ -312,12 +519,13 @@ class PointOfSale extends Component
     public function startNewTransaction(): void
     {
         $this->authorize('create-sales');
-        $this->reset('cart', 'customerId', 'customerName', 'customerPhone', 'notes', 'orderDiscountAmount', 'paymentAmount', 'referenceNumber');
+        $this->reset('cart', 'customerId', 'customerName', 'customerPhone', 'notes', 'orderDiscountAmount', 'paymentAmount', 'referenceNumber', 'paymentProof');
         $this->resetValidation();
         $this->paymentMethod = PaymentMethod::Cash->value;
         $this->completedSaleId = null;
         $this->completedInvoiceNumber = '';
         $this->showCheckout = false;
+        $this->showReceiptModal = false;
         $this->idempotencyKey = (string) Str::uuid();
     }
 
@@ -349,11 +557,13 @@ class PointOfSale extends Component
         $products = InventoryItem::query()
             ->select([
                 'id', 'sku', 'name', 'category_id', 'gold_purity_id', 'supplier_id', 'weight_grams',
+                'quantity', 'unit', 'is_active',
                 'pricing_type', 'fixed_selling_price', 'total_selling_price_override', 'making_fee', 'image_path',
                 'status', 'received_at',
             ])
             ->with(['category:id,name', 'goldPurity:id,name,karat'])
-            ->where('status', InventoryStatus::Available->value)
+            ->where('is_active', true)
+            ->where('quantity', '>', 0)
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('sku', 'like', "%{$search}%")
@@ -373,6 +583,7 @@ class PointOfSale extends Component
         $cartItems = InventoryItem::query()
             ->select([
                 'id', 'sku', 'name', 'category_id', 'gold_purity_id', 'weight_grams',
+                'quantity', 'unit', 'is_active',
                 'pricing_type', 'fixed_selling_price', 'total_selling_price_override', 'making_fee', 'image_path',
                 'status',
             ])
@@ -392,15 +603,19 @@ class PointOfSale extends Component
                 continue;
             }
 
+            $qty = max(1, (int) ($line['quantity'] ?? 1));
             $price = $inventoryService->sellingPriceFor($item);
             $discount = $this->previewAmount($line['discount_amount']);
+            $grossLine = $price !== null ? $price * $qty : null;
 
-            if ($price !== null) {
-                $subtotal = min(PHP_INT_MAX, $subtotal + $price);
-                $itemDiscountTotal = min(PHP_INT_MAX, $itemDiscountTotal + min($discount, $price));
+            if ($grossLine !== null) {
+                $subtotal = min(PHP_INT_MAX, $subtotal + $grossLine);
+                $itemDiscountTotal = min(PHP_INT_MAX, $itemDiscountTotal + min($discount, $grossLine));
             }
 
             $item->setAttribute('current_selling_price', $price);
+            $item->setAttribute('cart_quantity', $qty);
+            $item->setAttribute('cart_line_total', $grossLine);
             $item->setAttribute('cart_discount_amount', (string) $discount);
             $cartRows[] = $item;
         }
@@ -449,6 +664,7 @@ class PointOfSale extends Component
         foreach ($this->cart as $id => $line) {
             $items[] = [
                 'inventory_item_id' => (int) $id,
+                'quantity' => max(1, (int) ($line['quantity'] ?? 1)),
                 'discount_amount' => $line['discount_amount'],
             ];
         }

@@ -62,6 +62,7 @@ class ReportService
             ReportType::StockMovements => $this->stockMovements($start, $end, $page, $paginate),
             ReportType::BestSellingCategories => $this->salesByCategory($start, $end, true, $page, $paginate),
             ReportType::CustomerPurchases => $this->customerPurchases($start, $end, $page, $paginate),
+            ReportType::Buybacks => $this->buybacks($start, $end, $grouping, $page, $paginate),
             ReportType::GrossProfit => $this->grossProfit($start, $end, $grouping, $page, $paginate),
         };
     }
@@ -98,11 +99,89 @@ class ReportService
         );
     }
 
+    private function buybacks(CarbonImmutable $start, CarbonImmutable $end, string $grouping, int $page, bool $paginate): ReportDataset
+    {
+        $daily = DB::table('buybacks')
+            ->selectRaw('DATE(transaction_date) as period, COUNT(*) as transactions, SUM(ROUND(weight_grams * 1000)) as total_milligrams, SUM(total_amount) as total_paid')
+            ->whereBetween('transaction_date', [$start, $end])
+            ->groupByRaw('DATE(transaction_date)')
+            ->orderBy('period')
+            ->get();
+
+        $groups = [];
+        foreach ($daily as $record) {
+            $date = CarbonImmutable::parse((string) $record->period, config('app.timezone'));
+            $period = match ($grouping) {
+                'week' => $date->startOfWeek(),
+                'month' => $date->startOfMonth(),
+                default => $date,
+            };
+            $key = $period->format('Y-m-d');
+            $groups[$key] ??= [
+                'period' => match ($grouping) {
+                    'week' => 'Minggu '.$period->format('d/m/Y'),
+                    'month' => $period->format('m/Y'),
+                    default => $period->format('d/m/Y'),
+                },
+                'transactions' => 0,
+                'total_milligrams' => 0,
+                'total_paid' => 0,
+            ];
+            $groups[$key]['transactions'] += (int) $record->transactions;
+            $groups[$key]['total_milligrams'] += (int) $record->total_milligrams;
+            $groups[$key]['total_paid'] += (int) $record->total_paid;
+        }
+
+        ksort($groups);
+        $rows = [];
+        $totalTransactions = 0;
+        $totalMilligrams = 0;
+        $totalPaid = 0;
+
+        foreach ($groups as $group) {
+            $totalTransactions += $group['transactions'];
+            $totalMilligrams += $group['total_milligrams'];
+            $totalPaid += $group['total_paid'];
+
+            $rows[] = [
+                'period' => $group['period'],
+                'transactions' => $group['transactions'],
+                'total_weight' => number_format($group['total_milligrams'] / 1000, 3, '.', ''),
+                'total_paid' => $group['total_paid'],
+            ];
+        }
+
+        $totalWeightGrams = $totalMilligrams / 1000;
+
+        return $this->dataset(
+            'Laporan pembelian emas (Buyback)',
+            [
+                ['key' => 'period', 'label' => 'Periode', 'format' => 'text'],
+                ['key' => 'transactions', 'label' => 'Transaksi buyback', 'format' => 'count'],
+                ['key' => 'total_weight', 'label' => 'Total berat (g)', 'format' => 'weight'],
+                ['key' => 'total_paid', 'label' => 'Total dibayarkan', 'format' => 'money'],
+            ],
+            $rows,
+            [
+                ['label' => 'Transaksi buyback', 'value' => $totalTransactions, 'format' => 'count'],
+                ['label' => 'Total berat dibeli', 'value' => $totalWeightGrams, 'format' => 'weight'],
+                ['label' => 'Total dibayarkan', 'value' => $totalPaid, 'format' => 'money'],
+            ],
+            [
+                'transactions' => $totalTransactions,
+                'total_weight' => $totalWeightGrams,
+                'total_paid' => $totalPaid,
+            ],
+            $page,
+            $paginate,
+        );
+    }
+
     private function grossProfit(CarbonImmutable $start, CarbonImmutable $end, string $grouping, int $page, bool $paginate): ReportDataset
     {
         $purchaseCosts = DB::table('sale_items')
             ->select('sale_id')
-            ->selectRaw('SUM(purchase_cost_snapshot) as purchase_cost')
+            ->selectRaw('SUM(purchase_cost_snapshot * quantity) as purchase_cost')
             ->groupBy('sale_id');
 
         $daily = DB::table('sales')
@@ -142,7 +221,7 @@ class ReportService
         $saleCategories = DB::table('sale_items as items')
             ->join('sales', 'sales.id', '=', 'items.sale_id')
             ->select('sales.id as sale_id', 'items.category_snapshot')
-            ->selectRaw('COUNT(*) as quantity, SUM(items.subtotal) as line_subtotal, MAX(sales.order_discount_amount) as order_discount')
+            ->selectRaw('SUM(items.quantity) as quantity, SUM(items.subtotal) as line_subtotal, MAX(sales.order_discount_amount) as order_discount')
             ->where('sales.status', SaleStatus::Completed->value)
             ->whereBetween('sales.transaction_date', [$start, $end])
             ->groupBy('sales.id', 'items.category_snapshot')
@@ -275,12 +354,12 @@ class ReportService
             ->leftJoin($table, 'inventory_items.'.($byCategory ? 'category_id' : 'gold_purity_id'), '=', "$table.id")
             ->selectRaw("COALESCE($dimension, 'Tidak diketahui') as dimension")
             ->selectRaw('COUNT(*) as item_count')
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN 1 ELSE 0 END) as available', [InventoryStatus::Available->value])
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN 1 ELSE 0 END) as reserved', [InventoryStatus::Reserved->value])
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN 1 ELSE 0 END) as sold', [InventoryStatus::Sold->value])
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN 1 ELSE 0 END) as damaged', [InventoryStatus::Damaged->value])
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN 1 ELSE 0 END) as inactive', [InventoryStatus::Inactive->value])
-            ->selectRaw('SUM(CASE WHEN inventory_items.status = ? THEN inventory_items.weight_grams ELSE 0 END) as available_weight', [InventoryStatus::Available->value])
+            ->selectRaw('SUM(CASE WHEN inventory_items.is_active = 1 AND inventory_items.quantity > 0 THEN inventory_items.quantity ELSE 0 END) as available')
+            ->selectRaw('0 as reserved')
+            ->selectRaw('SUM(CASE WHEN inventory_items.is_active = 1 AND inventory_items.quantity = 0 THEN 1 ELSE 0 END) as sold')
+            ->selectRaw('0 as damaged')
+            ->selectRaw('SUM(CASE WHEN inventory_items.is_active = 0 THEN 1 ELSE 0 END) as inactive')
+            ->selectRaw('SUM(CASE WHEN inventory_items.is_active = 1 AND inventory_items.quantity > 0 THEN inventory_items.weight_grams * inventory_items.quantity ELSE 0 END) as available_weight')
             ->groupBy($dimension)
             ->orderBy($dimension);
 

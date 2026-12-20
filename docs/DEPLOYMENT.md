@@ -1,5 +1,9 @@
 # Shared Hosting Deployment
 
+For Hostinger Single Web Hosting, see [HOSTINGER_SINGLE.md](HOSTINGER_SINGLE.md).
+That deployment keeps the application outside `public_html` and uses a separate
+front controller because the host fixes the domain's document root.
+
 The target is conventional cPanel hosting with Apache, PHP, and MySQL. Confirm the actual plan supports the requirements below before deployment; the project has not been deployed to a hosting account yet.
 
 ## Server requirements
@@ -66,4 +70,6 @@ This runbook is ready, but an actual rehearsal still needs an isolated MySQL ser
 - Do not expose arbitrary Artisan commands through public HTTP routes.
 - Never set `APP_DEBUG=true` in production.
 - Keep `.env` and the project root outside public access.
-- If the host cannot point a domain at `public/`, choose a hosting plan that can; do not publish the project root to work around the limitation.
+- If the host cannot point a domain at `public/`, use the separate public-root
+  layout in `HOSTINGER_SINGLE.md` or choose a plan that can. Never publish the
+  application root to work around the limitation.

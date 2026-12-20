@@ -78,3 +78,30 @@
 - Weight unit: gram.
 - Dates: `DD/MM/YYYY`; time: 24-hour.
 - Store timestamps consistently and apply the business timezone when displaying data and generating reports.
+
+## Buyback (Customer Gold Purchase)
+
+- Authorized store staff (Owner, Admin, Cashier) record buyback transactions via the internal `buybacks` page (`manage-buybacks`).
+- Individual sellers in buyback transactions are modeled as **Customers** (`customer_id` optional, with seller name/phone/identity snapshots kept on `buybacks`), never as Suppliers (`suppliers` are reserved for inventory procurement).
+- Buyback records are standalone financial history and do not automatically add items into sellable `inventory_items`.
+- `total_amount` is always calculated on the server from `weight_grams` (`DECIMAL(10,3)`) and whole-Rupiah `price_per_gram` using exact integer milligram arithmetic (rounded half-up to whole Rupiah).
+- Every buyback transaction requires an uploaded proof of sale (JPG, PNG, WebP, or PDF, max 5 MB), auto-compressed for images via `ProofImageService`, stored on the private `local` disk, and served only through an authenticated, gate-authorized route.
+- Buyback numbers (`BB-YYYYMMDD-NNNN`) are immutable and buyback records cannot be permanently deleted.
+
+## Inventory Quantity, Unit & Availability (2026-12 Update)
+
+- Each `inventory_items` record tracks `quantity` (`unsignedInteger`), `unit` (`pcs`, `pasang`, `set`, `batang`, `keping`), and `is_active` (`boolean`, toggle **Aktif dijual**).
+- `weight_grams`, `purchase_cost`, and selling price are stored **per 1 unit** of the item.
+- Items with `quantity = 0` or previously sold items may be restocked/corrected via the Edit modal; every quantity change appends an immutable `stock_movements` entry with `previous_quantity`, `new_quantity`, and `quantity_delta`.
+- Items that already have `sale_items` history can never be permanently deleted.
+- The internal `status` column is synchronized automatically (`is_active = false` → `inactive`, `quantity = 0` → `sold`, otherwise `available`).
+
+## POS Checkout, Cash Change & Receipt Export (2026-12 Update)
+
+- POS displays only items where `is_active = true` and `quantity > 0`. Cashiers select `quantity` per item (capped at available stock and revalidated under `lockForUpdate()`).
+- Line subtotal is `(unit_price * quantity) - discount_amount`. Completing a sale decrements `inventory_items.quantity`; cancelling a sale restores `sale_items.quantity` back to stock (even for partial-stock sales).
+- Cash payments accept `payment_amount >= grand_total` and store `paid_amount` and `change_amount`. Non-cash payments require exact `payment_amount === grand_total`.
+- Optional transaction proof images (JPG/PNG/WebP, max 5 MB) are compressed via `ProofImageService` on save and audited as `sale.proof_uploaded`.
+- Both printable A4 receipts (POS purchase & Buyback sale) lock the store name to `ANARA GOLD`, use `public/images/anara-gold-logo.png` as the header logo, and `public/images/anara-gold-mark-cream.png` as a centered watermark backdrop. Store address, phone, tagline, Instagram, notes/statement, and footer remain editable in **Nota & Label**.
+- **Unduh Nota** in POS, Riwayat transaksi, and Buyback opens an A4 preview modal and directly downloads a `.pdf` file generated client-side (`html-to-image` + `jsPDF`, bundled statically into `public/build/`).
+- Reports and Dashboard aggregate `purchase_cost_snapshot * quantity` for gross profit, `SUM(sale_items.quantity)` for category quantities, and `SUM(quantity)` / `SUM(weight_grams * quantity)` for active inventory.

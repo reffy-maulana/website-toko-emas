@@ -20,7 +20,11 @@ class Index extends Component
 
     public bool $showModal = false;
 
+    public bool $showDeleteModal = false;
+
     public ?int $editingId = null;
+
+    public ?int $deletingId = null;
 
     public string $name = '';
 
@@ -100,13 +104,52 @@ class Index extends Component
         $this->resetValidation();
     }
 
+    public function confirmDelete(int $id): void
+    {
+        $this->authorize('manage-customers');
+        Customer::query()->findOrFail($id);
+        $this->deletingId = $id;
+        $this->resetValidation(['delete']);
+        $this->showDeleteModal = true;
+    }
+
+    public function closeDeleteModal(): void
+    {
+        $this->authorize('manage-customers');
+        $this->showDeleteModal = false;
+        $this->deletingId = null;
+        $this->resetValidation(['delete']);
+    }
+
+    public function deleteCustomer(CustomerService $customerService): void
+    {
+        $this->authorize('manage-customers');
+
+        if ($this->deletingId === null) {
+            return;
+        }
+
+        $customer = Customer::query()->findOrFail($this->deletingId);
+        $customerService->delete($customer, auth()->user());
+
+        $this->showDeleteModal = false;
+        $this->deletingId = null;
+        $this->resetPage();
+        Flux::toast(variant: 'success', text: 'Data pelanggan berhasil dihapus.');
+    }
+
     public function render(): View
     {
         $this->authorize('manage-customers');
         $search = trim($this->search);
 
+        $deletingCustomer = $this->deletingId !== null
+            ? Customer::query()->withCount(['sales', 'buybacks'])->find($this->deletingId)
+            : null;
+
         return view('livewire.customers.index', [
             'customers' => Customer::query()
+                ->withCount(['sales', 'buybacks'])
                 ->when($search !== '', function (Builder $query) use ($search): void {
                     $query->where(function (Builder $query) use ($search): void {
                         $query->where('customer_code', 'like', "%{$search}%")
@@ -116,6 +159,7 @@ class Index extends Component
                 })
                 ->orderBy('name')
                 ->paginate(10),
+            'deletingCustomer' => $deletingCustomer,
         ]);
     }
 

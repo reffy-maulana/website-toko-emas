@@ -3,15 +3,24 @@
 ])
 
 @if($sidebar)
-    <flux:sidebar.brand :name="config('app.name', 'Laravel')" {{ $attributes }}>
-        <x-slot name="logo" class="flex aspect-square size-8 items-center justify-center rounded-md bg-accent-content text-accent-foreground">
-            <x-app-logo-icon class="size-5 fill-current text-white dark:text-black" />
-        </x-slot>
-    </flux:sidebar.brand>
+    <a
+        data-flux-sidebar-brand
+        {{ $attributes->merge(['class' => 'flex min-w-0 items-center gap-2 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600']) }}
+    >
+        <img
+            src="{{ asset('images/anara-gold-logo.png') }}"
+            alt="Anara Gold"
+            class="h-10 w-auto max-w-[168px] object-contain"
+        />
+    </a>
 @else
-    <flux:brand :name="config('app.name', 'Laravel')" {{ $attributes }}>
-        <x-slot name="logo" class="flex aspect-square size-8 items-center justify-center rounded-md bg-accent-content text-accent-foreground">
-            <x-app-logo-icon class="size-5 fill-current text-white dark:text-black" />
-        </x-slot>
-    </flux:brand>
+    <a
+        {{ $attributes->merge(['class' => 'flex min-w-0 items-center gap-2 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600']) }}
+    >
+        <img
+            src="{{ asset('images/anara-gold-logo.png') }}"
+            alt="Anara Gold"
+            class="h-9 w-auto max-w-[160px] object-contain"
+        />
+    </a>
 @endif

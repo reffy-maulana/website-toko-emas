@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\Ability;
 use App\Enums\InventoryPricingType;
 use App\Enums\InventoryStatus;
+use App\Enums\InventoryUnit;
 use App\Enums\StockMovementType;
 use App\Models\GoldPrice;
 use App\Models\InventoryItem;
@@ -48,10 +49,18 @@ class InventoryService
             for ($attempt = 0; $attempt < 5; $attempt++) {
                 try {
                     return DB::transaction(function () use ($attributes, $actor, $imagePath): InventoryItem {
+                        $quantity = max(0, (int) ($attributes['quantity'] ?? 1));
+                        $unit = InventoryUnit::tryFrom((string) ($attributes['unit'] ?? InventoryUnit::Pcs->value)) ?? InventoryUnit::Pcs;
+                        $isActive = (bool) ($attributes['is_active'] ?? true);
+                        $derivedStatus = $this->deriveStatus($quantity, $isActive);
+
                         $item = InventoryItem::query()->create([
                             ...$attributes,
                             'sku' => 'EM-'.Str::upper(Str::random(12)),
                             'qr_token' => (string) Str::uuid(),
+                            'quantity' => $quantity,
+                            'unit' => $unit,
+                            'is_active' => $isActive,
                             'pricing_type' => InventoryPricingType::from((string) $attributes['pricing_type']),
                             'fixed_selling_price' => $attributes['pricing_type'] === InventoryPricingType::Fixed->value
                                 ? $attributes['fixed_selling_price']
@@ -63,7 +72,7 @@ class InventoryService
                                 ? 0
                                 : (int) ($attributes['making_fee'] ?? 0),
                             'image_path' => $imagePath,
-                            'status' => InventoryStatus::Available,
+                            'status' => $derivedStatus,
                             'created_by' => $actor->getKey(),
                         ]);
 
@@ -71,9 +80,12 @@ class InventoryService
                             $item,
                             StockMovementType::StockIn,
                             null,
-                            InventoryStatus::Available,
+                            $derivedStatus,
                             $actor,
-                            'Penerimaan awal barang.',
+                            "Penerimaan awal barang ({$quantity} {$unit->label()}).",
+                            null,
+                            0,
+                            $quantity,
                         );
 
                         $this->auditLogService->record($actor, 'inventory.created', $item, null, $this->auditValues($item));
@@ -104,6 +116,7 @@ class InventoryService
         ?UploadedFile $image,
         bool $removeImage,
         User $actor,
+        ?string $stockReason = null,
     ): InventoryItem {
         Gate::forUser($actor)->authorize(Ability::ManageInventory->value);
         $this->validatePricingAttributes($attributes);
@@ -116,15 +129,24 @@ class InventoryService
         $previousImagePath = null;
 
         try {
-            $updatedItem = DB::transaction(function () use ($attributes, $actor, $imagePath, $item, $removeImage, &$previousImagePath): InventoryItem {
+            $updatedItem = DB::transaction(function () use ($attributes, $actor, $imagePath, $item, $removeImage, $stockReason, &$previousImagePath): InventoryItem {
                 $lockedItem = InventoryItem::query()->whereKey($item->getKey())->lockForUpdate()->firstOrFail();
                 $previousImagePath = $lockedItem->image_path;
-
-                if ($lockedItem->status === InventoryStatus::Sold) {
-                    throw ValidationException::withMessages(['inventory' => 'Barang terjual tidak dapat diubah dari form inventaris.']);
-                }
+                $previousStatus = $lockedItem->status;
+                $previousQuantity = (int) $lockedItem->quantity;
 
                 $oldValues = $this->auditValues($lockedItem);
+                $quantity = array_key_exists('quantity', $attributes) ? max(0, (int) $attributes['quantity']) : $previousQuantity;
+                $unit = array_key_exists('unit', $attributes)
+                    ? (InventoryUnit::tryFrom((string) $attributes['unit']) ?? $lockedItem->unit)
+                    : $lockedItem->unit;
+                $isActive = array_key_exists('is_active', $attributes) ? (bool) $attributes['is_active'] : $lockedItem->is_active;
+                $derivedStatus = $this->deriveStatus($quantity, $isActive);
+
+                $attributes['quantity'] = $quantity;
+                $attributes['unit'] = $unit;
+                $attributes['is_active'] = $isActive;
+                $attributes['status'] = $derivedStatus;
                 $attributes['pricing_type'] = InventoryPricingType::from((string) $attributes['pricing_type']);
                 $attributes['fixed_selling_price'] = $attributes['pricing_type'] === InventoryPricingType::Fixed
                     ? $attributes['fixed_selling_price']
@@ -150,6 +172,25 @@ class InventoryService
 
                 $attributes['updated_by'] = $actor->getKey();
                 $lockedItem->fill($attributes)->save();
+
+                if ($quantity !== $previousQuantity) {
+                    $reason = trim((string) $stockReason);
+                    if ($reason === '') {
+                        $reason = "Koreksi stok dari {$previousQuantity} menjadi {$quantity} {$unit->label()}.";
+                    }
+
+                    $this->stockMovementService->record(
+                        $lockedItem,
+                        StockMovementType::Adjustment,
+                        $previousStatus,
+                        $derivedStatus,
+                        $actor,
+                        $reason,
+                        null,
+                        $previousQuantity,
+                        $quantity,
+                    );
+                }
 
                 $this->auditLogService->record($actor, 'inventory.updated', $lockedItem, $oldValues, $this->auditValues($lockedItem));
 
@@ -204,6 +245,41 @@ class InventoryService
 
             return $lockedItem;
         });
+    }
+
+    public function delete(InventoryItem $item, User $actor): void
+    {
+        Gate::forUser($actor)->authorize(Ability::ManageInventory->value);
+
+        if ($item->saleItems()->exists()) {
+            throw ValidationException::withMessages([
+                'delete' => 'Barang tidak dapat dihapus karena sudah tercatat pada riwayat transaksi.',
+            ]);
+        }
+
+        $imagePath = $item->image_path;
+
+        DB::transaction(function () use ($actor, $item): void {
+            $locked = InventoryItem::query()->whereKey($item->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($locked->saleItems()->exists()) {
+                throw ValidationException::withMessages([
+                    'delete' => 'Barang tidak dapat dihapus karena sudah tercatat pada riwayat transaksi.',
+                ]);
+            }
+
+            $this->auditLogService->record($actor, 'inventory.deleted', $locked, $this->auditValues($locked), null);
+
+            DB::table('stock_movements')
+                ->where('inventory_item_id', $locked->getKey())
+                ->delete();
+
+            $locked->delete();
+        });
+
+        if ($imagePath !== null) {
+            Storage::disk('public')->delete($imagePath);
+        }
     }
 
     public function sellingPriceFor(InventoryItem $item): ?int
@@ -320,6 +396,15 @@ class InventoryService
             || str_contains($message, 'inventory_items_qr_token_unique');
     }
 
+    private function deriveStatus(int $quantity, bool $isActive): InventoryStatus
+    {
+        if (! $isActive) {
+            return InventoryStatus::Inactive;
+        }
+
+        return $quantity === 0 ? InventoryStatus::Sold : InventoryStatus::Available;
+    }
+
     /** @return array<string, mixed> */
     private function auditValues(InventoryItem $item): array
     {
@@ -330,6 +415,9 @@ class InventoryService
             'gold_purity_id' => $item->gold_purity_id,
             'supplier_id' => $item->supplier_id,
             'weight_grams' => (string) $item->weight_grams,
+            'quantity' => (int) $item->quantity,
+            'unit' => $item->unit->value,
+            'is_active' => (bool) $item->is_active,
             'pricing_type' => $item->pricing_type->value,
             'fixed_selling_price' => $item->fixed_selling_price,
             'total_selling_price_override' => $item->total_selling_price_override,

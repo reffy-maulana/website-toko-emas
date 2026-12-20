@@ -173,7 +173,7 @@ class MasterDataTest extends TestCase
         $this->assertDatabaseHas('gold_prices', ['created_by' => $admin->id]);
     }
 
-    public function test_gold_price_cannot_be_updated_or_deleted(): void
+    public function test_gold_price_cannot_be_updated_but_can_be_deleted_with_audit_log(): void
     {
         $admin = $this->userWithRole(UserRole::Admin);
         $purity = GoldPurity::query()->create(['name' => 'Emas 24K', 'karat' => '24.00', 'is_active' => true]);
@@ -192,12 +192,21 @@ class MasterDataTest extends TestCase
             $this->assertSame(1_500_000, $price->fresh()->selling_price_per_gram);
         }
 
-        try {
-            $price->delete();
-            $this->fail('Expected historical price deletion to be rejected.');
-        } catch (LogicException) {
-            $this->assertDatabaseHas('gold_prices', ['id' => $price->id]);
-        }
+        $this->actingAs($admin);
+
+        Livewire::test(GoldPrices::class)
+            ->call('confirmDelete', $price->id)
+            ->assertSet('showDeleteModal', true)
+            ->call('deletePrice')
+            ->assertHasNoErrors()
+            ->assertSet('showDeleteModal', false);
+
+        $this->assertDatabaseMissing('gold_prices', ['id' => $price->id]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'gold-price.deleted',
+            'entity_id' => $price->id,
+            'user_id' => $admin->id,
+        ]);
     }
 
     public function test_database_seeder_creates_default_categories_without_default_users(): void

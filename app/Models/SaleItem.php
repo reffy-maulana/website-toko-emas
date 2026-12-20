@@ -15,6 +15,8 @@ use LogicException;
  * @property string $category_snapshot
  * @property string $gold_purity_snapshot
  * @property numeric-string $weight_grams_snapshot
+ * @property int $quantity
+ * @property string $unit_snapshot
  * @property int|null $purchase_cost_snapshot
  * @property string $pricing_type_snapshot
  * @property int|null $gold_price_per_gram_snapshot
@@ -31,6 +33,8 @@ use LogicException;
     'category_snapshot',
     'gold_purity_snapshot',
     'weight_grams_snapshot',
+    'quantity',
+    'unit_snapshot',
     'purchase_cost_snapshot',
     'pricing_type_snapshot',
     'gold_price_per_gram_snapshot',
@@ -45,6 +49,7 @@ class SaleItem extends Model
     {
         return [
             'weight_grams_snapshot' => 'decimal:3',
+            'quantity' => 'integer',
             'purchase_cost_snapshot' => 'integer',
             'gold_price_per_gram_snapshot' => 'integer',
             'making_fee_snapshot' => 'integer',

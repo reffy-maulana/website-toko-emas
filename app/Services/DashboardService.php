@@ -3,9 +3,9 @@
 namespace App\Services;
 
 use App\Enums\Ability;
-use App\Enums\InventoryStatus;
 use App\Enums\ReportType;
 use App\Enums\SaleStatus;
+use App\Models\Buyback;
 use App\Models\InventoryItem;
 use App\Models\Sale;
 use App\Models\User;
@@ -27,7 +27,12 @@ class DashboardService
         $completedToday = Sale::query()
             ->where('status', SaleStatus::Completed->value)
             ->whereBetween('transaction_date', [$todayStart, $todayEnd]);
-        $availableItems = InventoryItem::query()->where('status', InventoryStatus::Available->value);
+        $availableItems = InventoryItem::query()
+            ->where('is_active', true)
+            ->where('quantity', '>', 0);
+        $todayBuybacks = $actor->can(Ability::ManageBuybacks->value)
+            ? Buyback::query()->whereBetween('transaction_date', [$todayStart, $todayEnd])
+            : null;
         $trendStart = $now->subDays(6)->startOfDay();
         $dailySales = DB::table('sales')
             ->selectRaw('DATE(transaction_date) as period, SUM(grand_total) as revenue')
@@ -64,8 +69,10 @@ class DashboardService
         return [
             'todayRevenue' => (int) (clone $completedToday)->sum('grand_total'),
             'todayTransactions' => (int) (clone $completedToday)->count(),
-            'availableItems' => (int) (clone $availableItems)->count(),
-            'availableGoldWeight' => (float) (clone $availableItems)->sum('weight_grams'),
+            'todayBuybackTotal' => $todayBuybacks !== null ? (int) (clone $todayBuybacks)->sum('total_amount') : null,
+            'todayBuybackCount' => $todayBuybacks !== null ? (int) (clone $todayBuybacks)->count() : null,
+            'availableItems' => (int) (clone $availableItems)->sum('quantity'),
+            'availableGoldWeight' => (float) ((clone $availableItems)->selectRaw('COALESCE(SUM(weight_grams * quantity), 0) as total_weight')->value('total_weight') ?? 0),
             'monthlyGrossProfit' => $monthlyGrossProfit,
             'chartLabels' => $labels,
             'chartRevenues' => $revenues,

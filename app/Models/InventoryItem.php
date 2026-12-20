@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\InventoryPricingType;
 use App\Enums\InventoryStatus;
+use App\Enums\InventoryUnit;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,8 @@ use LogicException;
  * @property int $gold_purity_id
  * @property int|null $supplier_id
  * @property numeric-string $weight_grams
+ * @property int $quantity
+ * @property InventoryUnit $unit
  * @property int|null $purchase_cost
  * @property InventoryPricingType $pricing_type
  * @property int|null $fixed_selling_price
@@ -27,6 +30,7 @@ use LogicException;
  * @property string|null $image_path
  * @property CarbonInterface $received_at
  * @property InventoryStatus $status
+ * @property bool $is_active
  * @property string|null $notes
  * @property int $created_by
  * @property int|null $updated_by
@@ -39,6 +43,8 @@ use LogicException;
     'gold_purity_id',
     'supplier_id',
     'weight_grams',
+    'quantity',
+    'unit',
     'purchase_cost',
     'pricing_type',
     'fixed_selling_price',
@@ -47,6 +53,7 @@ use LogicException;
     'image_path',
     'received_at',
     'status',
+    'is_active',
     'notes',
     'created_by',
     'updated_by',
@@ -57,6 +64,8 @@ class InventoryItem extends Model
     {
         return [
             'weight_grams' => 'decimal:3',
+            'quantity' => 'integer',
+            'unit' => InventoryUnit::class,
             'purchase_cost' => 'integer',
             'pricing_type' => InventoryPricingType::class,
             'fixed_selling_price' => 'integer',
@@ -64,6 +73,7 @@ class InventoryItem extends Model
             'making_fee' => 'integer',
             'received_at' => 'datetime',
             'status' => InventoryStatus::class,
+            'is_active' => 'boolean',
         ];
     }
 
@@ -75,9 +85,17 @@ class InventoryItem extends Model
             }
         });
 
-        static::deleting(static function (): void {
-            throw new LogicException('Inventory items cannot be permanently deleted.');
+        static::deleting(static function (self $item): void {
+            if ($item->saleItems()->exists()) {
+                throw new LogicException('Inventory items with sales history cannot be permanently deleted.');
+            }
         });
+    }
+
+    /** @return HasMany<SaleItem, $this> */
+    public function saleItems(): HasMany
+    {
+        return $this->hasMany(SaleItem::class);
     }
 
     /** @return BelongsTo<Category, $this> */

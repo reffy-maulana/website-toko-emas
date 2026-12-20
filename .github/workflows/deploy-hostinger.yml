@@ -1,0 +1,61 @@
+name: Deploy Hostinger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostinger-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install and test
+        run: |
+          composer install --no-interaction --prefer-dist
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test
+          npm ci
+          npm run build
+
+      - name: Build deployment packages
+        run: |
+          python deploy/hostinger-single/build-package.py
+          mkdir -p "$RUNNER_TEMP/hostinger/laravel" "$RUNNER_TEMP/hostinger/public_html"
+          unzip -q storage/app/private/laravel-*.zip -d "$RUNNER_TEMP/hostinger/laravel"
+          unzip -q storage/app/private/public_html-*.zip -d "$RUNNER_TEMP/hostinger/public_html"
+
+      - name: Upload over verified FTPS
+        env:
+          FTP_HOST: ${{ secrets.HOSTINGER_FTPS_HOST }}
+          FTP_USERNAME: ${{ secrets.HOSTINGER_FTPS_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.HOSTINGER_FTPS_PASSWORD }}
+          FTP_SITE_ROOT: ${{ vars.HOSTINGER_FTP_SITE_ROOT }}
+          REVIEWED_COMMIT: ${{ vars.HOSTINGER_MIGRATIONS_REVIEWED_COMMIT }}
+        run: python deploy/hostinger-single/ftp-deploy.py "$RUNNER_TEMP/hostinger/laravel" "$RUNNER_TEMP/hostinger/public_html"

@@ -23,10 +23,10 @@
 
             <form wire:submit="save" class="space-y-5">
                 <div class="grid gap-5 sm:grid-cols-2">
-                    <flux:input wire:model="name" label="Nama" autocomplete="name" />
+                    <flux:input wire:model="name" label="Nama" placeholder="Nama lengkap pengguna" autocomplete="name" />
 
                     @if ($editingId === null)
-                        <flux:input wire:model="email" label="Email" type="email" autocomplete="email" />
+                        <flux:input wire:model="email" label="Email" type="email" placeholder="nama@tokoemas.com" autocomplete="email" />
                     @else
                         <div class="space-y-1.5">
                             <span class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Email</span>
@@ -45,8 +45,8 @@
                     </div>
 
                     @if ($editingId === null)
-                        <flux:input wire:model="password" label="Kata sandi awal" type="password" autocomplete="new-password" />
-                        <flux:input wire:model="password_confirmation" label="Ulangi kata sandi" type="password" autocomplete="new-password" />
+                        <flux:input wire:model="password" label="Kata sandi awal" type="password" placeholder="Minimal 12 karakter" autocomplete="new-password" />
+                        <flux:input wire:model="password_confirmation" label="Ulangi kata sandi" type="password" placeholder="Ketik ulang kata sandi" autocomplete="new-password" />
                         <p class="text-sm text-zinc-600 dark:text-zinc-300 sm:col-span-2">Gunakan minimal 12 karakter, huruf besar dan kecil, angka, serta simbol. Kata sandi tidak disimpan di riwayat audit.</p>
                     @endif
                 </div>

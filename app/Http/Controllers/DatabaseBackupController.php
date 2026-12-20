@@ -16,7 +16,7 @@ class DatabaseBackupController extends Controller
 {
     public function __invoke(Request $request, DatabaseBackupService $backup, AuditLogService $audit, StoreSettingsService $settings): BinaryFileResponse|RedirectResponse
     {
-        Gate::authorize(Ability::ManageStoreSettings->value);
+        Gate::authorize(Ability::ManageDatabaseBackups->value);
         $path = null;
 
         try {
