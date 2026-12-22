@@ -20,7 +20,9 @@ with tempfile.TemporaryDirectory(prefix='hostinger-build-', dir=output) as temp:
     web = staging / 'public_html'
     app.mkdir()
     for name in ['app', 'bootstrap', 'config', 'database', 'resources', 'routes', 'public']:
-        shutil.copytree(root / name, app / name, ignore=shutil.ignore_patterns('hot', 'storage'))
+        shutil.copytree(root / name, app / name, ignore=shutil.ignore_patterns(
+            'hot', 'storage', '*.sqlite', '*.sqlite3', '*.db', '*.sql', '.env', '.env.*', '*.zip'
+        ))
     for name in ['artisan', 'composer.json', 'composer.lock', '.env.example']:
         shutil.copy2(root / name, app / name)
     for name in ['packages.php', 'services.php', 'config.php', 'routes-v7.php', 'events.php']:
